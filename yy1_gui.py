@@ -623,9 +623,18 @@ class App(tk.Tk):
                               padding=(px(14), px(4)))
         bar = row.group(east=True)
         ttk.Label(bar, text='Side').pack(side='left')
+        self.side_buttons = {}
         for value, label in (('T', 'Top'), ('B', 'Bottom')):
-            ttk.Radiobutton(bar, text=label, value=value, variable=self.side,
-                            command=self.switch_side).pack(side='left')
+            button = ttk.Radiobutton(bar, text=label, value=value, variable=self.side,
+                                     command=self.switch_side)
+            button.pack(side='left')
+            self.side_buttons[value] = button
+        Tip(self.side_buttons['T'], 'The side on screen: its reels, nozzles and order '
+                                    'are what the tabs show and edit. Export writes '
+                                    'both sides, one file each.')
+        Tip(self.side_buttons['B'], 'The bottom side has its own file, measured from '
+                                    'the board\'s lower-right corner. Export writes '
+                                    'both sides, one file each.')
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=12)
         setup = ttk.Button(bar, text='  Set up board  ', command=self.setup_board,
                            style='Accent.TButton')
@@ -1800,11 +1809,24 @@ class App(tk.Tk):
     def _board_tab(self, parent):
         top = ttk.Frame(parent)
         top.pack(fill='x', pady=(0, 6))
-        self.board_label = ttk.Label(top, text='')
+        self.board_label = ttk.Label(top, text='', font=('', 10, 'bold'))
         self.board_label.pack(side='left')
+        line = ttk.Frame(parent)
+        line.pack(fill='x', pady=(0, 4), after=top)
+        self.board_export_label = ttk.Label(line, text='', foreground='#666')
+        self.board_export_label.pack(side='left')
         self.path_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(top, text='Show placement path', variable=self.path_var,
                         command=self.draw_board).pack(side='right')
+        self.ghost_var = tk.BooleanVar(value=True)
+        ghost = ttk.Checkbutton(top, text='Other side faint', variable=self.ghost_var,
+                                command=self.draw_board)
+        ghost.pack(side='right', padx=4)
+        Tip(ghost, 'Draw the parts of the other side in grey, mirrored into '
+                   'this side\'s frame, so you can see what sits where on '
+                   'both sides. They are not editable here -- switch Side.')
+        ttk.Button(top, text='Fit', width=4,
+                   command=self.board_fit).pack(side='right', padx=4)
         self.colour_var = tk.StringVar(value='nozzle')
         for value, label in (('nozzle', 'Colour by nozzle'),
                              ('feeder', 'by feeder'), ('skip', 'skipped')):
@@ -1817,18 +1839,34 @@ class App(tk.Tk):
                                 highlightbackground='#ccc')
         self.canvas.pack(side='left', fill='both', expand=True)
         self.canvas.bind('<Configure>', lambda e: self.draw_board())
-        self.canvas.bind('<Button-1>', self._board_click)
+        self.canvas.bind('<Button-1>', self._board_press)
+        self.canvas.bind('<B1-Motion>', self._board_drag)
+        self.canvas.bind('<ButtonRelease-1>', self._board_release)
+        self.canvas.bind('<Double-Button-1>', self._board_double)
+        self.canvas.bind('<Button-3>', self._board_menu)
         self.canvas.bind('<Motion>', self._board_hover)
+        self.canvas.bind('<Leave>', lambda e: self._board_hover(None))
+        self.canvas.bind('<MouseWheel>', self._board_wheel)
+        self._zoom, self._pan = 1.0, [0.0, 0.0]
+        self._drag = None
+        self._hover_ref = None
+        Tip(self.canvas, 'Click a part: its reel\'s settings open on the right. '
+                         'Right-click: nozzle, feeder, mode, skip, fiducial. '
+                         'Wheel zooms, drag an empty spot to pan, Fit resets.')
 
         panel = ttk.Frame(body, padding=(10, 0, 0, 0), width=px(300))
         panel.pack(side='right', fill='y')
         panel.pack_propagate(False)
-        self.hover_label = ttk.Label(panel, text='', foreground='#666')
+        self.hover_label = ttk.Label(panel, text='', foreground='#666',
+                                     wraplength=px(280), justify='left')
         self.hover_label.pack(anchor='w')
         self.part_title = ttk.Label(panel, text='Click a part', font=('', 12, 'bold'))
         self.part_title.pack(anchor='w', pady=(6, 2))
         self.part_info = ttk.Label(panel, text='', justify='left', wraplength=px(280))
         self.part_info.pack(anchor='w')
+        self.part_state = ttk.Label(panel, text='', justify='left', wraplength=px(280),
+                                    font=('', 9, 'bold'))
+        self.part_state.pack(anchor='w', pady=(2, 0))
 
         form = ttk.LabelFrame(panel, text='This reel', padding=8)
         form.pack(fill='x', pady=10)
@@ -1853,10 +1891,17 @@ class App(tk.Tk):
             else:
                 widget = ttk.Entry(form, textvariable=var, width=18)
             widget.grid(row=i, column=1, sticky='w', pady=2)
+            # a choice applies at once; a typed value on Enter or Apply
+            if isinstance(widget, ttk.Combobox):
+                widget.bind('<<ComboboxSelected>>', lambda e: self._board_apply())
+            widget.bind('<Return>', lambda e: self._board_apply())
         ttk.Button(form, text='Apply to reel',
                    command=self._board_apply).grid(row=len(rows), column=0,
                                                    columnspan=2, pady=(8, 0),
                                                    sticky='ew')
+        ttk.Label(form, text='a choice applies at once; typed values on Enter',
+                  foreground='#666', wraplength=px(260), justify='left').grid(
+            row=len(rows) + 1, column=0, columnspan=2, sticky='w', pady=(4, 0))
         ttk.Button(panel, text='Set as fiducial 1',
                    command=self.set_part_as_fiducial).pack(anchor='w', pady=(2, 6))
         self.skip_part_var = tk.BooleanVar()
@@ -1881,8 +1926,10 @@ class App(tk.Tk):
         ch = max(self.canvas.winfo_height(), 50)
         margin = px(24)
         scale = min((cw - 2 * margin) / width_mm, (ch - 2 * margin) / height_mm)
-        ox = (cw - width_mm * scale) / 2.0
-        oy = (ch - height_mm * scale) / 2.0
+        scale *= getattr(self, '_zoom', 1.0)
+        pan = getattr(self, '_pan', [0.0, 0.0])
+        ox = (cw - width_mm * scale) / 2.0 + pan[0]
+        oy = (ch - height_mm * scale) / 2.0 + pan[1]
 
         def to_canvas(x_mm, y_mm):
             # The machine's Y grows upwards; the canvas's grows downwards.
@@ -1920,16 +1967,40 @@ class App(tk.Tk):
         parts = k2y.ordered(self.result, side)
         profile = self.result.profile
         estimated = getattr(self.result, 'board_estimated', False)
+        counts = self.side_counts()
+        other = 'B' if side == 'T' else 'T'
         self.board_label.configure(
-            text='%s side  %.1f x %.1f mm%s  --  %d parts'
-                 % ('Top' if side == 'T' else 'Bottom', self.result.width,
+            text='%s side  %.1f x %.1f mm%s  --  %d parts, %d placed'
+                 % ('TOP' if side == 'T' else 'BOTTOM', self.result.width,
                     self.result.height,
                     ' (estimated from the parts)' if estimated else '',
-                    len(parts)))
+                    counts[side][0], counts[side][1]))
+        omit = profile.omit_skipped
+
+        def rows(s):
+            total, placed = counts[s]
+            if omit or total == placed:
+                return '%d parts' % placed
+            return '%d placed of %d (the rest with Skip = 1)' % (placed, total)
+        if counts[other][0]:
+            self.board_export_label.configure(
+                text='Export writes two files -- top: %s; bottom: %s. The %s side is '
+                     'edited here; switch Side for the other.'
+                     % (rows('T'), rows('B'), 'top' if side == 'T' else 'bottom'))
+        else:
+            self.board_export_label.configure(
+                text='Export writes one file, the %s side: %s. The %s side is empty.'
+                     % ('top' if side == 'T' else 'bottom', rows(side),
+                        'bottom' if side == 'T' else 'top'))
         if not parts:
             return
         scale, to_canvas = self._board_geometry()
         self._board_scale = (scale, to_canvas)
+        selected_key = None
+        if self._board_selected:
+            chosen = next((p for p in parts if p['ref'] == self._board_selected), None)
+            if chosen:
+                selected_key = yy1.type_key(chosen['package'], chosen['comment'])
 
         x0, y0 = to_canvas(0, 0)
         x1, y1 = to_canvas(self.result.width, self.result.height)
@@ -1937,6 +2008,25 @@ class App(tk.Tk):
                                 fill='#fafaf0')
         canvas.create_text(x0 + 4, y0 - 4, anchor='sw', text='origin',
                            fill='#999', font=('', 8))
+        canvas.create_text(x1 - 4, y0 - 4, anchor='se', fill='#999', font=('', 8),
+                           text='%s side, seen from above%s'
+                                % ('top' if side == 'T' else 'bottom',
+                                   ' (X from the right edge)' if side == 'B' else ''))
+
+        # The other side, faint and mirrored into this frame: what sits on
+        # the back of the board, for orientation only.
+        if self.ghost_var.get() and self.result.sides[other]:
+            for part in self.result.sides[other]:
+                w, h = self._body_mm(part)
+                gx = self.result.width - part['x']   # the other frame's mirror
+                cx, cy = to_canvas(gx, part['y'])
+                angle = math.radians(-part['rot'])
+                cos_a, sin_a = math.cos(angle), math.sin(angle)
+                corners = []
+                for dx, dy in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)):
+                    corners += [cx + (dx * cos_a - dy * sin_a) * scale,
+                                cy - (dx * sin_a + dy * cos_a) * scale]
+                canvas.create_polygon(corners, fill='', outline='#bbb', dash=(2, 3))
 
         # Fiducial marks the board carries (small rings), and the one set in
         # the job header (crosshair) -- so a wrong number is visible at once.
@@ -1990,12 +2080,19 @@ class App(tk.Tk):
                 ry = dx * sin_a + dy * cos_a
                 corners += [cx + rx * scale, cy - ry * scale]
             stipple = 'gray25' if settings['skip'] else ''
-            outline = '#000' if part['ref'] == self._board_selected else '#555'
+            chosen = part['ref'] == self._board_selected
+            sibling = selected_key is not None and key == selected_key and not chosen
+            outline = '#000' if chosen else ('#0a64d8' if sibling else '#555')
             item = canvas.create_polygon(
                 corners, fill=colour, outline=outline,
-                width=3 if part['ref'] == self._board_selected else 1,
+                width=3 if chosen else (2 if sibling else 1),
                 stipple=stipple)
             self._board_items[item] = part['ref']
+            if chosen:
+                # a ring round the selected part, so it is found at any zoom
+                r = max(scale * max(w, h) * 0.8, px(12))
+                canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline='#0a64d8',
+                                   width=2, dash=(4, 3))
             # pin-1 tick, so rotation is visible
             tx = cx + (w / 2) * cos_a * scale
             ty = cy - (w / 2) * sin_a * scale
@@ -2028,22 +2125,149 @@ class App(tk.Tk):
         return None
 
     def _board_hover(self, event):
-        ref = self._part_at(event)
+        ref = self._part_at(event) if event is not None else None
         if ref:
             part = next(p for p in self.result.sides[self.side.get()]
                         if p['ref'] == ref)
+            settings = self.result.profile.settings_for(part['package'], part['comment'], ref)
             self.hover_label.configure(
-                text='%s  %s  %s  (%.2f, %.2f) %g°'
+                text='%s  %s  %s  (%.2f, %.2f) %g°  --  feeder %d, %s%s'
                      % (ref, part['comment'], part['package'],
-                        part['x'], part['y'], part['rot']))
+                        part['x'], part['y'], part['rot'], settings['feeder'],
+                        self.result.profile.nozzle_for(
+                            yy1.type_key(part['package'], part['comment']),
+                            part.get('nozzle', '')) or 'no nozzle',
+                        ', skipped' if settings['skip'] else ''))
+            self.canvas.configure(cursor='hand2')
         else:
             self.hover_label.configure(text='')
+            self.canvas.configure(cursor='')
 
-    def _board_click(self, event):
+    def _board_press(self, event):
+        ref = self._part_at(event)
+        if ref:
+            self._drag = None
+            self.select_part(ref)
+        else:
+            self._drag = (event.x, event.y, list(self._pan))
+
+    def _board_drag(self, event):
+        if self._drag:
+            x0, y0, pan = self._drag
+            self._pan = [pan[0] + event.x - x0, pan[1] + event.y - y0]
+            self.draw_board()
+
+    def _board_release(self, event):
+        self._drag = None
+
+    def _board_double(self, event):
+        ref = self._part_at(event)
+        if ref:
+            # the reel on the Feeders tab, where every column is
+            self.select_part(ref)
+            part = next(p for p in self.result.sides[self.side.get()] if p['ref'] == ref)
+            key = yy1.type_key(part['package'], part['comment'])
+            for item, k in self.type_rows.items():
+                if k == key:
+                    self.type_tree.selection_set(item)
+                    self.type_tree.see(item)
+                    break
+            self.book.select(self.tabs['feeders'])
+        else:
+            self.board_fit()
+
+    def _board_wheel(self, event):
+        if not self.result or not self._board_scale:
+            return
+        step = 1.25 if event.delta > 0 else 0.8
+        new = max(1.0, min(12.0, self._zoom * step))
+        if new == self._zoom:
+            return
+        # zoom about the pointer: keep the mm under it where it is
+        cw, ch = self.canvas.winfo_width(), self.canvas.winfo_height()
+        ratio = new / self._zoom
+        self._pan = [(self._pan[0] + cw / 2 - event.x) * ratio - cw / 2 + event.x,
+                     (self._pan[1] + ch / 2 - event.y) * ratio - ch / 2 + event.y]
+        self._zoom = new
+        self.draw_board()
+
+    def board_fit(self):
+        self._zoom, self._pan = 1.0, [0.0, 0.0]
+        self.draw_board()
+
+    def _board_menu(self, event):
         ref = self._part_at(event)
         if not ref:
             return
         self.select_part(ref)
+        part = next(p for p in self.result.sides[self.side.get()] if p['ref'] == ref)
+        key = yy1.type_key(part['package'], part['comment'])
+        profile = self.result.profile
+        reel = key.replace('|', ' ')
+        menu = tk.Menu(self, tearoff=0)
+        nozzles = tk.Menu(menu, tearoff=0)
+        for nozzle in yy1.NOZZLE_CHOICES:
+            nozzles.add_command(label=nozzle,
+                                command=lambda z=nozzle: self._board_set(key, 'nozzle', z))
+        menu.add_cascade(label='Nozzle for reel %s' % reel, menu=nozzles)
+        feeders = tk.Menu(menu, tearoff=0)
+        feeders.add_command(label='Type a slot number…',
+                            command=lambda: self._board_ask_feeder(key))
+        free = [r[0] for r in self.library.free()] if self.library else []
+        if free:
+            feeders.add_separator()
+            for slot in free[:20]:
+                feeders.add_command(label='free slot %d' % slot,
+                                    command=lambda s=slot: self._board_set(key, 'feeder', s))
+        menu.add_cascade(label='Feeder slot (now %d)' % profile.settings_for(
+            part['package'], part['comment'], ref)['feeder'], menu=feeders)
+        modes = tk.Menu(menu, tearoff=0)
+        for label in MODE_CHOICES:
+            modes.add_command(label=label,
+                              command=lambda l=label: self._board_set(key, 'mode', int(l.split()[0])))
+        menu.add_cascade(label='Recognition mode', menu=modes)
+        heads = tk.Menu(menu, tearoff=0)
+        for label, value in (('auto (0)', 0), ('head 1', 1), ('head 2', 2)):
+            heads.add_command(label=label, command=lambda v=value: self._board_set(key, 'head', v))
+        menu.add_cascade(label='Head', menu=heads)
+        turn = tk.Menu(menu, tearoff=0)
+        for delta in (90, 180, 270):
+            turn.add_command(label='+%d°' % delta,
+                             command=lambda d=delta: self._board_set(
+                                 key, 'rot_offset', (profile.types.get(key, {}).get('rot_offset', 0) + d) % 360))
+        turn.add_command(label='no offset',
+                         command=lambda: self._board_set(key, 'rot_offset', 0))
+        menu.add_cascade(label='Turn the whole reel (Rot +)', menu=turn)
+        menu.add_separator()
+        skipped_reel = bool(profile.types.get(key, {}).get('skip'))
+        menu.add_command(label=('Place reel %s again' if skipped_reel else 'Skip reel %s') % reel,
+                         command=lambda: self._board_set(key, 'skip', 0 if skipped_reel else 1))
+        skipped_part = bool(profile.parts.get(ref, {}).get('skip'))
+        menu.add_command(label=('Place %s again' if skipped_part else 'Skip only %s') % ref,
+                         command=lambda: (self.skip_part_var.set(not skipped_part),
+                                          self._board_skip_part()))
+        menu.add_separator()
+        menu.add_command(label='Set %s as fiducial 1' % ref, command=self.set_part_as_fiducial)
+        menu.add_command(label='Group values of %s…' % part['package'],
+                         command=lambda: self.group_values(part['package']))
+        menu.add_command(label='Show reel on the Feeders tab',
+                         command=lambda: self._board_double(event))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _board_set(self, key, field, value):
+        self.result.profile.set_type(key, field, value)
+        self.say('%s: %s = %s' % (key.replace('|', ' '), field, value))
+        self.mark_dirty()
+        self.refresh()
+        if self._board_selected:
+            self.select_part(self._board_selected)
+
+    def _board_ask_feeder(self, key):
+        from tkinter import simpledialog
+        slot = simpledialog.askinteger(APP, 'Feeder slot for %s (1-99):' % key.replace('|', ' '),
+                                       parent=self, minvalue=1, maxvalue=99)
+        if slot:
+            self._board_set(key, 'feeder', slot)
 
     def select_part(self, ref):
         self._board_selected = ref
@@ -2068,6 +2292,12 @@ class App(tk.Tk):
         self.board_vars['rot_offset'].set('%g' % profile.types.get(key, {})
                                           .get('rot_offset', 0.0))
         self.skip_part_var.set(bool(profile.parts.get(ref, {}).get('skip', 0)))
+        state, why = self.reel_states().get(key, ('', ''))
+        words = {'ready': ('Ready', '#1b7a1b'), 'problem': ('Needs attention', '#b00020'),
+                 'unassigned': ('Not decided yet', '#b35900'), 'skipped': ('Skipped', '#666')}
+        text, colour = words.get(state, ('', '#666'))
+        self.part_state.configure(text=(text + (': ' + why if why else '')) if text else '',
+                                  foreground=colour)
         if ref in self.part_rows:
             self.part_tree.selection_set(ref)
             self.part_tree.see(ref)
@@ -2096,6 +2326,7 @@ class App(tk.Tk):
         self.say('%s: reel settings updated from the board view' % key.replace('|', ' '))
         self.mark_dirty()
         self.refresh()
+        self.select_part(ref)
 
     def _board_skip_part(self):
         ref = self._board_selected
@@ -3746,11 +3977,32 @@ class App(tk.Tk):
 
     def switch_side(self):
         self._type_order = []
+        self._board_selected = None
         if self.result:
             self.load_job_tab()
         self.refresh()
 
+    def side_counts(self):
+        """Parts per side, skipped ones not counted, as the files will carry."""
+        out = {}
+        for side in ('T', 'B'):
+            parts = self.result.sides[side] if self.result else []
+            out[side] = (len(parts), sum(1 for p in parts if not p.get('skip')))
+        return out
+
+    def label_sides(self):
+        """The Side buttons say how many parts each side has."""
+        if not hasattr(self, 'side_buttons'):
+            return
+        counts = self.side_counts()
+        for side, name in (('T', 'Top'), ('B', 'Bottom')):
+            total = counts[side][0]
+            self.side_buttons[side].configure(
+                text='%s (%d)' % (name, total) if self.result else name,
+                state='normal' if total or not self.result else 'disabled')
+
     def refresh(self):
+        self.label_sides()
         if getattr(self, 'guide', None) is not None:
             try:
                 self.guide.mark_stale()
@@ -4165,6 +4417,11 @@ class App(tk.Tk):
             return
         self.clear_log()
         self.say(*k2y.report(self.result, written))
+        counts = self.side_counts()
+        for side, name in (('T', 'top'), ('B', 'bottom')):
+            if counts[side][0] and not any(p.endswith('_%s.csv' % name) for p, _ in written):
+                self.say('note:   the %s side (%d parts) was not written -- every part '
+                         'on it is skipped' % (name, counts[side][0]))
         self.result.profile.save(self.result.profile_path)
         self.mark_dirty(False)
         sheets = [os.path.basename(p)[:-4] + '_setup.html' for p, _ in written]

@@ -46,6 +46,14 @@ are fiducials and parts too large or too small for the nozzles.
 
 ![The window after opening a board](guide-01-opened.png)
 
+**Two-sided boards.** The *Side* buttons show how many parts each side has
+(*Top (30)*, *Bottom (2)*), and every tab shows and edits the side selected
+there. **Export always writes both sides**, one file each
+(`<board>_yy1_top.csv`, `<board>_yy1_bottom.csv`); the line under the Board
+tab's title says exactly what each file will carry. The bottom side is
+measured from the board's lower-right corner, as the machine wants; the
+preview says so, and draws the other side's parts faintly for orientation.
+
 The top bar is the job in order: **Guide…**, **Undo / Redo**, the **Open**
 buttons, the **Side** (one file per side), then the two big buttons —
 **Set up board** and **Export** (next to the board, or **to SD card…**).
@@ -55,7 +63,7 @@ The tabs, also in working order:
 | Tab | What it is for |
 |---|---|
 | **Feeders** | One row per reel (footprint + value, the way the machine groups parts): feeder slot, nozzle, head, speed, pick/place height, recognition mode, skip, rotation offset. Green = ready, amber = still on the default slot, red = something the machine would trip over, grey = skipped. Double-click a cell to edit it; right-click for nozzle, skip and merge. |
-| **Board** | The board drawn to scale, every part coloured by nozzle. Click a part to see and change its settings; *Set as fiducial 1*. |
+| **Board** | The board drawn to scale, every part coloured by nozzle. Click a part for its reel's settings (a choice applies at once); right-click for nozzle, feeder slot, mode, head, rotation, skip and fiducial; double-click to jump to its row on the Feeders tab. Wheel zooms, dragging an empty spot pans, *Fit* resets. The other side is drawn faint. |
 | **Feeder bank** | The machine's 52 tape slots as a picture, with your feeder list and this board's reels overlaid. See [section 6](#6-the-feeder-list-reels-that-stay-on-the-machine). |
 | **Order & nozzles** | Placement order, where each nozzle starts (heads and station), the nozzle drawer, the nozzle-change plan. |
 | **Parts** | One row per designator, for a single-part override (a rotated LED, say). |
