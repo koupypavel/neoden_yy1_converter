@@ -787,6 +787,19 @@ class FeederLibrary(object):
             import csv
             with io.open(path, encoding='utf-8-sig') as handle:
                 table = [[c.strip() for c in r] for r in csv.reader(handle)]
+        # The machine file of Daniel Hartung's neodenYY1-csv-generator:
+        # feeder id, part, value, package, height, nozzle, speed, mode, comment.
+        # Value and package sit in other columns there; a feeder with neither
+        # is a free slot.
+        head = next((([str(c).strip().lower() for c in r]) for r in table if r), [])
+        if head and head[0] in ('feeder id', 'id') and 'value' in head and 'package' in head:
+            vi, pi = head.index('value'), head.index('package')
+            rows = []
+            for r in table[1:]:
+                if r and re.match(r'^\d+$', str(r[0]).strip()):
+                    cell = lambda i: str(r[i]).strip() if i < len(r) else ''
+                    rows.append([r[0], '', cell(vi), cell(pi)])
+            return cls(rows, path)
         rows = [r for r in table if r and re.match(r'^\d+(\.0)?$', str(r[0]).strip())]
         return cls(rows, path)
 

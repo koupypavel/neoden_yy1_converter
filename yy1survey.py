@@ -56,6 +56,10 @@ def find_projects(root, say=None):
                     found.append(('pads', folder, os.path.basename(folder)))
                     break
         for f in files:
+            if f.lower().endswith(('.brd', '.fbrd')):
+                import eagle2yy1 as e2y
+                if e2y.is_eagle_board(os.path.join(folder, f)):
+                    found.append(('eagle', os.path.join(folder, f), os.path.splitext(f)[0]))
             if f.lower().endswith('.pcbdoc'):
                 found.append(('altium', os.path.join(folder, f), os.path.splitext(f)[0]))
     return found
@@ -76,6 +80,9 @@ def reels_of(kind, path, say):
                 renumber=False, save_profile=False, raw_names=False)
             result = k2y.analyse(args)
             sides = result.sides
+        elif kind == 'eagle':
+            import eagle2yy1 as e2y
+            sides = e2y.analyse(e2y.defaults(path), say=lambda m: None).sides
         elif kind == 'pads':
             import pads2yy1 as p2y
             sides = p2y.analyse(p2y.defaults(path), say=lambda m: None).sides

@@ -1,6 +1,6 @@
 # NeoDen YY1 converter
 
-Turns a KiCad, PADS Layout or Altium Designer board into the file the NeoDen
+Turns a KiCad, PADS Layout, Altium Designer or Eagle / Fusion 360 board into the file the NeoDen
 YY1 pick-and-place machine reads off its SD card, with the feeder numbers,
 nozzles, recognition modes, placement order and nozzle changes already filled
 in — plus an operator sheet, a loading sheet against the reels that stay on
@@ -24,6 +24,7 @@ python yy1_gui.py                                   # the window (tkinter, no ex
 python kicad2yy1.py path/to/kicad_project           # or the command line
 python pads2yy1.py path/to/pads_project
 python altium2yy1.py path/to/board.PcbDoc
+python eagle2yy1.py path/to/board.brd                # Eagle, Fusion 360, or a .mnt mount file
 pip install -r requirements-optional.txt            # only for .xlsx/.xls BOMs and the exe build
 python build_exe.py                                 # -> dist/yy1_converter.exe
 ```
@@ -518,6 +519,35 @@ until a bottom-side board has been stepped on the machine.
 Read on four boards so far (60 components with 48 placed and 12 through-hole
 dropped; 34 / 24; 63 / 54; 4 / 2). None of them has been run on the machine
 yet.
+
+## Eagle and Fusion 360 boards
+
+`eagle2yy1.py` reads an Eagle 6+ `.brd` directly (it is XML), and the board
+Fusion 360 Electronics exports as *EAGLE 9.x BRD*. Each element gives its
+package, value, position and a rotation such as `R90` or `MR270`; the `M`
+means mirrored, which is the bottom side. A package with `<pad>` contacts is
+through-hole and dropped; the outline is the wires on layer 20 (Dimension);
+elements not populated in the current assembly variant are left out. The
+placement position is the middle of the contacts' extent, as Eagle's mount
+ULPs compute it, not the package origin.
+
+It also reads **mount files**: the `.mnt` written by `Fusion360/mount.ulp` in
+Daniel Hartung's [neodenYY1-csv-generator](https://github.com/DanielHartung/neodenYY1-csv-generator)
+(`name;value;package;x;y;rotation`), and CadSoft's `mountsmd.ulp` pair
+(`.mnt` top, `.mnb` bottom). A mount file has no outline, sides or pads, so
+the board size is estimated and nothing is dropped as through-hole; the
+`.brd` is the better input. That project's `machine.csv` (feeder id, part,
+value, package, ...) loads as a feeder list as it is.
+
+```bash
+./eagle2yy1.py path/to/project      # newest .brd in the folder, else a .mnt
+./eagle2yy1.py board.brd --outdir /media/sdcard
+./eagle2yy1.py project.mnt
+```
+
+Not yet run on a machine: rotation is taken as Eagle stores it, top and
+bottom. Step one rotated part per package before a full run, and set the
+rotation offset or a reel's *Rot +* if it comes out turned.
 
 ## PADS Layout boards
 

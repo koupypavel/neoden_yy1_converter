@@ -78,6 +78,7 @@ import yy1lib as yy1
 import kicad2yy1 as k2y
 import pads2yy1 as p2y
 import altium2yy1 as a2y
+import eagle2yy1 as e2y
 import yy1help as HELP
 
 APP = 'NeoDen YY1 converter'
@@ -615,6 +616,8 @@ class App(tk.Tk):
                    command=self.open_pads).pack(side='left', padx=(6, 0))
         ttk.Button(bar, text='Open Altium…',
                    command=self.open_altium).pack(side='left', padx=(6, 0))
+        ttk.Button(bar, text='Open Eagle…',
+                   command=self.open_eagle).pack(side='left', padx=(6, 0))
         ttk.Button(bar, text='Open YY1 CSV…',
                    command=self.open_csv).pack(side='left', padx=(6, 14))
         # The two things a job comes down to, at the right and the same
@@ -798,6 +801,8 @@ class App(tk.Tk):
         files.add_command(label='Open PADS project…', command=self.open_pads)
         files.add_command(label='Open Altium project…', command=self.open_altium)
         files.add_command(label='Open Altium board…', command=self.open_altium_file)
+        files.add_command(label='Open Eagle / Fusion 360 board or mount file…',
+                          command=self.open_eagle)
         files.add_command(label='Open YY1 CSV…', command=self.open_csv)
         files.add_command(label='Reload from disk', command=self.reload)
         files.add_separator()
@@ -3751,6 +3756,16 @@ class App(tk.Tk):
             return
         self.open_conversion(path, 'altium')
 
+    def open_eagle(self, path=None):
+        """An Eagle or Fusion 360 Electronics board (.brd), or a .mnt mount
+        file written by a ULP."""
+        path = path or filedialog.askopenfilename(
+            title='Eagle / Fusion 360 board, or mount file',
+            filetypes=[('Eagle board or mount file', '*.brd *.fbrd *.mnt *.mnb'),
+                       ('All', '*.*')])
+        if path:
+            self.open_conversion(path, 'eagle')
+
     def open_altium_file(self):
         path = filedialog.askopenfilename(
             title='Altium board', filetypes=[('Altium board', '*.PcbDoc')])
@@ -3761,7 +3776,7 @@ class App(tk.Tk):
         """Read a PADS or Altium project through its converter and show it."""
         self.clear_log()
         log = []
-        module = a2y if source == 'altium' else p2y
+        module = {'altium': a2y, 'eagle': e2y}.get(source, p2y)
         try:
             conv = module.analyse(module.defaults(path), say=log.append)
         except SystemExit as exc:
@@ -3812,7 +3827,7 @@ class App(tk.Tk):
         self.refresh()
         self.mark_dirty(False)
         self.status.set('%s (%s) — %.1f × %.1f mm, profile %s'
-                        % (result.prefix, 'Altium' if source == 'altium' else 'PADS',
+                        % (result.prefix, {'altium': 'Altium', 'eagle': 'Eagle'}.get(source, 'PADS'),
                            result.width, result.height,
                            os.path.basename(result.profile_path)))
 
@@ -3912,9 +3927,9 @@ class App(tk.Tk):
         if self.result.pcb:
             # the same board again, not whichever the folder offers first
             self.open_project(self.result.pcb)
-        elif source == 'altium':
+        elif source in ('altium', 'eagle'):
             self.open_conversion(getattr(self.result, 'board_file', '') or
-                                 self.result.project, 'altium')
+                                 self.result.project, source)
         elif source == 'pads' or (
                 getattr(self.result, 'board_estimated', None) is not None and
                 any(os.path.isfile(os.path.join(self.result.project, f))

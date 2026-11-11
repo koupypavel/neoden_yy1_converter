@@ -72,6 +72,7 @@ def main():
         '--hidden-import', 'yy1lib',
         '--hidden-import', 'yy1guide',
         '--hidden-import', 'altium2yy1',
+        '--hidden-import', 'eagle2yy1',
         '--hidden-import', 'yy1survey',
         '--paths', HERE,
         # Nothing here needs them, and they cost tens of megabytes.

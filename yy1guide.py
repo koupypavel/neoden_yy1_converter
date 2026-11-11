@@ -26,6 +26,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import altium2yy1 as a2y
+import eagle2yy1 as e2y
 import pads2yy1 as p2y
 import yy1lib as yy1
 
@@ -235,7 +236,52 @@ def check_altium(folder):
     return out, True
 
 
-CHECKS = {'kicad': check_kicad, 'pads': check_pads, 'altium': check_altium}
+HOWTO['eagle'] = [
+    'Eagle 6 or later: nothing to export -- the .brd is read as it is: '
+    'positions (the middle of each part\'s pads), rotation, side, value, '
+    'package, the outline on the Dimension layer, and which parts are '
+    'through-hole.',
+    'Fusion 360 Electronics: in the PCB editor, File > Export > EAGLE 9.x BRD, '
+    'into the project folder.',
+    'Or a mount file: run a mount ULP in the board editor (mount.ulp from '
+    'Daniel Hartung\'s neodenYY1-csv-generator, or Eagle\'s own mountsmd.ulp) '
+    'and save the .mnt. A mount file has no outline, sides or pads, so the '
+    'board is better.',
+    'Choose the folder below, or pick the .brd or .mnt itself.',
+]
+
+
+def check_eagle(folder):
+    """What the folder holds for an Eagle / Fusion 360 import."""
+    out = []
+    boards, mounts = e2y.boards_in(folder), e2y.mounts_in(folder)
+    if boards:
+        out.append(('ok', 'Board: %s (%s)' % (os.path.basename(boards[0]), when(boards[0]))))
+        if len(boards) > 1:
+            out.append(('info', '%d boards here; the newest is used -- pick the file '
+                                'itself to choose.' % len(boards)))
+        try:
+            comps, points = e2y.read_brd(boards[0])
+        except Exception as exc:
+            out.append(('bad', 'The board could not be read: %s' % exc))
+            return out, False
+        out.append(('ok', '%d element(s), %d on the bottom, %d through-hole'
+                    % (len(comps), sum(1 for c in comps if c['mirrored']),
+                       sum(1 for c in comps if c['tht']))))
+        if not points:
+            out.append(('warn', 'No outline on the Dimension layer -- the board size '
+                                'will be estimated from the parts.'))
+        return out, True
+    if mounts:
+        out.append(('warn', 'No .brd here; the mount file %s is used -- no outline, '
+                            'no sides, no through-hole check.' % os.path.basename(mounts[0])))
+        return out, True
+    out.append(('bad', 'No Eagle .brd and no .mnt mount file here.'))
+    return out, False
+
+
+CHECKS = {'kicad': check_kicad, 'pads': check_pads, 'altium': check_altium,
+          'eagle': check_eagle}
 
 
 class Guide(tk.Toplevel):
@@ -442,7 +488,7 @@ class Guide(tk.Toplevel):
         row = ttk.Frame(self.body)
         row.pack(anchor='w', pady=(0, self.px(6)))
         for value, label in (('kicad', 'KiCad'), ('pads', 'PADS Layout'),
-                             ('altium', 'Altium')):
+                             ('altium', 'Altium'), ('eagle', 'Eagle / Fusion')):
             ttk.Radiobutton(row, text=label, value=value, variable=self.source,
                             command=lambda: (self.app.set_setting(
                                 'guide_source', self.source.get()),
@@ -463,9 +509,10 @@ class Guide(tk.Toplevel):
         entry.pack(side='left', fill='x', expand=True)
         entry.bind('<Return>', lambda e: self.show(0))
         ttk.Button(r, text='Browse…', command=self.browse).pack(side='left', padx=(6, 0))
-        if self.source.get() in ('kicad', 'altium'):
+        if self.source.get() in ('kicad', 'altium', 'eagle'):
             ttk.Button(pick, text='…or pick the %s itself'
-                             % ('.kicad_pcb' if self.source.get() == 'kicad' else '.PcbDoc'),
+                             % {'kicad': '.kicad_pcb', 'altium': '.PcbDoc',
+                                'eagle': '.brd or .mnt'}[self.source.get()],
                        command=self.browse_board).pack(anchor='w', pady=(self.px(4), 0))
 
         folder = self.folder.get().strip()
@@ -502,10 +549,10 @@ class Guide(tk.Toplevel):
             self.show(0)
 
     def browse_board(self):
-        kicad = self.source.get() == 'kicad'
+        kind = {'kicad': ('KiCad board', '*.kicad_pcb'), 'altium': ('Altium board', '*.PcbDoc'),
+                'eagle': ('Eagle board or mount file', '*.brd *.fbrd *.mnt *.mnb')}[self.source.get()]
         path = filedialog.askopenfilename(
-            parent=self, title='KiCad board' if kicad else 'Altium board',
-            filetypes=[('KiCad board', '*.kicad_pcb') if kicad else ('Altium board', '*.PcbDoc')],
+            parent=self, title=kind[0], filetypes=[kind],
             initialdir=self.folder.get() or None)
         if path:
             self._board_file = path
@@ -532,8 +579,8 @@ class Guide(tk.Toplevel):
             board = None
         if self.source.get() == 'kicad':
             app.open_project(board or folder)
-        elif self.source.get() == 'altium':
-            app.open_conversion(board or folder, 'altium')
+        elif self.source.get() in ('altium', 'eagle'):
+            app.open_conversion(board or folder, self.source.get())
         else:
             app.open_pads(folder)
         self.setup_report = None

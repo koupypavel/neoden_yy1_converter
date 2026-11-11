@@ -37,6 +37,7 @@ with Python). Reading `.xlsx`/`.xls` spreadsheets needs
 | **KiCad** | `production/…positions.csv` + `…bom.csv` beside the `.kicad_pcb` | Install the *Fabrication Toolkit* plugin (Plugin and Content Manager). In the PCB editor press its toolbar button and *Generate*. Keep *Apply automatic component translations* ticked. |
 | **PADS Layout** | `.asc` ASCII export in the project folder | *File → Export…*, type *ASCII (\*.asc)*, tick *Parts* and *Lines*. Values come from the file's attributes; a BillOfMaterials report or a PADS Logic `.txt` export beside it fills gaps. |
 | **Altium Designer** | the `.PcbDoc` itself | Nothing to export. Values are the parts' *Comment*; a BOM `.xlsx` with *Comment* and *Designator* columns beside the board overrides them. |
+| **Eagle / Fusion 360** | the `.brd` itself, or a `.mnt` mount file | Eagle 6+: nothing to export. Fusion 360 Electronics: *File → Export → EAGLE 9.x BRD*. Or run a mount ULP and open the `.mnt` (no outline, sides or through-hole check then). *Open Eagle…* takes either file. |
 | **The machine** | a `…_yy1_top.csv` off the SD card | *Open YY1 CSV…* — with the profile copy beside it, the nozzles and reel settings come back too. |
 
 Through-hole parts are dropped automatically (the YY1 places SMD only); so

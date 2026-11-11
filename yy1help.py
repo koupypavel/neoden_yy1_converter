@@ -432,6 +432,12 @@ SECTIONS = [
               'their pads). A BOM saved as .xlsx beside it (Comment and '
               'Designator columns) fills in or overrides values. Altium\'s '
               'pick-and-place CSV (Assembly Outputs) is read too when present.'),
+        ('h2', 'Eagle and Fusion 360'),
+        ('p', 'Open Eagle... reads an Eagle 6+ .brd as it is, or the EAGLE 9.x '
+              'BRD that Fusion 360 Electronics exports: positions, rotation, '
+              'side, value, package, the Dimension-layer outline, and which '
+              'parts are through-hole. A .mnt mount file from a ULP is read '
+              'too, but has no outline, sides or pads.'),
         ('h2', 'PADS Layout'),
         ('p', 'File > Export > .asc with Parts and Lines ticked. Positions, '
               'decals (with alternates), pad stacks and the outline. A PADS '
