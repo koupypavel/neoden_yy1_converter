@@ -29,7 +29,7 @@ improvements are welcome.
 3. Try the window on the demo board: `python examples/make_demo.py`, open
    `examples/demo_yy1_top.csv`, press *Set up board*, *Match board to list*
    and *Export*.
-4. Update `README.md` (the format and the rules) or `docs/USER-GUIDE.md`
+4. Update `docs/TECHNICAL.md` (the format and the rules) or `docs/USER-GUIDE.md`
    (how to use it) when behaviour changes, and the built-in manual in
    `yy1help.py` when a control changes.
 5. Open the pull request with the template filled in.

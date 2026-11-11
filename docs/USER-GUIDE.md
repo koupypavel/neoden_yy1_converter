@@ -264,5 +264,5 @@ python yy1survey.py path/to/all/projects --list feeders.ods --top 20 --write sta
 python verify_yy1.py                                     # checks output against a machine-run file
 ```
 
-`--help` on each lists the options; README.md has the format, the rules and
+`--help` on each lists the options; [TECHNICAL.md](TECHNICAL.md) has the format, the rules and
 the reasoning behind them.
