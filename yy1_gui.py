@@ -785,8 +785,10 @@ class App(tk.Tk):
         shown = str(frame) in main.panes()
         if self.report_var.get() and not shown:
             main.add(frame, weight=0)
+            # the new pane has to be laid out before the divider can be set
+            self.update_idletasks()
             self._main_height = 0
-            self.after_idle(self._fit_report)
+            self._fit_report()
             self.log.see('end')
         elif not self.report_var.get() and shown:
             main.forget(frame)
