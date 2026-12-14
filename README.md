@@ -3,7 +3,7 @@
 Turns a board from **KiCad, PADS Layout, Altium Designer or Eagle / Fusion 360**
 into the placement file a NeoDen YY1 pick-and-place machine reads off its SD
 card, with feeders, nozzles, placement order and nozzle changes already
-decided.
+decided. Runs on Windows and Linux.
 
 ![The Feeder bank tab](docs/guide-07-feeder-bank.png)
 
@@ -14,8 +14,10 @@ decided.
 - **Feeder list**: keep your common reels on the machine. The tool matches
   each board against them and tells you what to load, what to swap and what
   to place by hand.
+- **Feeder bank**: the machine's slots as a picture. Drag a reel onto a slot
+  to assign it.
 - **Operator sheets**: a printable setup sheet and loading sheet with every
-  export.
+  export, written to the folder or SD card you pick.
 - **Guide**: walks a new job through in five steps.
 - **Board preview**: click a part to change its settings; both sides of a
   two-sided board are handled.
@@ -31,6 +33,9 @@ One file, nothing to install.
 
 **Linux:** download `yy1_converter-linux-x86_64` from the same page, then
 `chmod +x` it and run it.
+
+Later versions: *Help → Check for a new version…* in the program downloads
+them for you.
 
 **With Python 3.8+** (on Linux also `sudo apt install python3-tk`):
 
