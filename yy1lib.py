@@ -2166,3 +2166,27 @@ class Profile(object):
                     target[field] = part[field]
                     changed += 1
         return changed
+
+
+def open_path(path):
+    """Open a file or folder with whatever the system uses for it: the
+    browser for an .html sheet, the file manager for a folder."""
+    path = os.path.abspath(path)
+    try:
+        if hasattr(os, 'startfile'):                 # Windows
+            os.startfile(path)
+            return True
+        import subprocess
+        import sys
+        opener = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        subprocess.Popen([opener, path], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        return True
+    except (OSError, ValueError):
+        pass
+    try:
+        import pathlib
+        import webbrowser
+        return bool(webbrowser.open(pathlib.Path(path).as_uri()))
+    except Exception:
+        return False

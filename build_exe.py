@@ -63,7 +63,6 @@ def main():
         # runs before Python does, and by then Windows has already fixed the
         # process's DPI mode, so SetProcessDpiAwareness() at startup is too
         # late. Without this the whole window is a stretched bitmap.
-        '--manifest', manifest,
         '--distpath', os.path.join(HERE, 'dist'),
         '--workpath', os.path.join(work, 'build'),
         '--specpath', work,
@@ -84,13 +83,17 @@ def main():
         '--exclude-module', 'setuptools',
         os.path.join(HERE, 'yy1_gui.py'),
     ]
+    if sys.platform.startswith('win'):
+        command[command.index('--distpath'):command.index('--distpath')] = [
+            '--manifest', manifest]
     print(' '.join(command[2:]) + '\n')
     code = subprocess.call(command)
     shutil.rmtree(work, ignore_errors=True)
     if code:
         return code
 
-    exe = os.path.join(HERE, 'dist', NAME + '.exe')
+    exe = os.path.join(HERE, 'dist', NAME + ('.exe' if sys.platform.startswith('win')
+                                             else ''))
     if os.path.isfile(exe):
         print('\nbuilt %s  (%.1f MB)' % (exe, os.path.getsize(exe) / 1e6))
     return 0

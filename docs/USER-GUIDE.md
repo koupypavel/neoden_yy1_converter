@@ -25,9 +25,20 @@ along.
 [releases page](https://github.com/koupypavel/neoden_yy1_converter/releases)
 and run it. One file, nothing to install, no admin rights.
 
+**Linux:** download `yy1_converter-linux-x86_64` from the same page, make
+it runnable and start it:
+
+```bash
+chmod +x yy1_converter-linux-x86_64 && ./yy1_converter-linux-x86_64
+```
+
+It is one file with Python inside; it needs a desktop (X11 or Wayland with
+XWayland) and nothing else. Or run it from source as below.
+
 **Anywhere with Python 3.8+:** clone the repository and run
-`python yy1_gui.py`. The tool uses only the standard library (tkinter comes
-with Python). Reading `.xlsx`/`.xls` spreadsheets needs
+`python yy1_gui.py` (`python3` on Linux). The tool uses only the standard
+library. On Windows tkinter comes with Python; on Debian or Ubuntu install it
+with `sudo apt install python3-tk`, on Fedora `sudo dnf install python3-tkinter`. Reading `.xlsx`/`.xls` spreadsheets needs
 `pip install -r requirements-optional.txt`.
 
 ## 2. What to export from your CAD tool

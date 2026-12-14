@@ -29,7 +29,10 @@ machine.
 [latest release](https://github.com/koupypavel/neoden_yy1_converter/releases/latest).
 One file, nothing to install.
 
-**With Python 3.8+:**
+**Linux:** download `yy1_converter-linux-x86_64` from the same page, then
+`chmod +x` it and run it.
+
+**With Python 3.8+** (on Linux also `sudo apt install python3-tk`):
 
 ```bash
 python yy1_gui.py

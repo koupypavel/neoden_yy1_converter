@@ -82,10 +82,23 @@ import eagle2yy1 as e2y
 import yy1help as HELP
 
 APP = 'NeoDen YY1 converter'
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 REPO = 'koupypavel/neoden_yy1_converter'
 HOME_URL = 'https://github.com/' + REPO
 LATEST_API = 'https://api.github.com/repos/%s/releases/latest' % REPO
+
+
+# The wheel is <MouseWheel> on Windows and macOS, buttons 4 and 5 on X11.
+WHEEL_EVENTS = ('<MouseWheel>',) if sys.platform.startswith(('win', 'darwin')) \
+    else ('<MouseWheel>', '<Button-4>', '<Button-5>')
+
+
+def wheel_delta(event):
+    if getattr(event, 'num', None) == 4:
+        return 120
+    if getattr(event, 'num', None) == 5:
+        return -120
+    return event.delta
 
 
 def version_tuple(text):
@@ -250,9 +263,10 @@ def scrollable(outer, padding=12):
         if isinstance(under, (tk.Text, ttk.Treeview, tk.Listbox)):
             return
         if bar.winfo_ismapped():
-            canvas.yview_scroll(int(-event.delta / 120) or (-1 if event.delta > 0 else 1),
-                                'units')
-    outer.bind_all('<MouseWheel>', wheel, add='+')
+            delta = wheel_delta(event)
+            canvas.yview_scroll(int(-delta / 120) or (-1 if delta > 0 else 1), 'units')
+    for name in WHEEL_EVENTS:
+        outer.bind_all(name, wheel, add='+')
     return inner
 
 
@@ -279,6 +293,9 @@ class WrapRow(ttk.Frame):
         frame = ttk.Frame(self, **kw)
         frame.east = east
         self.groups.append(frame)
+        # a group that changes size (a style applied late, a longer label)
+        # moves its neighbours: lay the row out again
+        frame.bind('<Configure>', self._fit, add='+')
         return frame
 
     def _fit(self, event=None):
@@ -601,10 +618,14 @@ class App(tk.Tk):
         self.part_rows = {}      # tree item id -> designator
         self._dirty = False
 
-        try:
-            ttk.Style().theme_use('vista')
-        except tk.TclError:
-            pass
+        # the native look on Windows; elsewhere "clam", the tidiest of the
+        # themes Tk always has
+        for theme in ('vista', 'aqua', 'clam'):
+            try:
+                ttk.Style().theme_use(theme)
+                break
+            except tk.TclError:
+                pass
         self.guide = None
         self._build()
         self.protocol('WM_DELETE_WINDOW', self.quit_app)
@@ -1952,7 +1973,8 @@ class App(tk.Tk):
         self.canvas.bind('<Button-3>', self._board_menu)
         self.canvas.bind('<Motion>', self._board_hover)
         self.canvas.bind('<Leave>', lambda e: self._board_hover(None))
-        self.canvas.bind('<MouseWheel>', self._board_wheel)
+        for name in WHEEL_EVENTS:
+            self.canvas.bind(name, self._board_wheel)
         self._zoom, self._pan = 1.0, [0.0, 0.0]
         self._drag = None
         self._hover_ref = None
@@ -2285,7 +2307,7 @@ class App(tk.Tk):
     def _board_wheel(self, event):
         if not self.result or not self._board_scale:
             return
-        step = 1.25 if event.delta > 0 else 0.8
+        step = 1.25 if wheel_delta(event) > 0 else 0.8
         new = max(1.0, min(12.0, self._zoom * step))
         if new == self._zoom:
             return
@@ -3478,8 +3500,7 @@ class App(tk.Tk):
         if not self._loading_sheet or not os.path.isfile(self._loading_sheet):
             if not self.write_loading_sheet():
                 return
-        import webbrowser
-        webbrowser.open('file:///' + os.path.abspath(self._loading_sheet).replace('\\', '/'))
+        yy1.open_path(self._loading_sheet)
 
     def bank_assign(self, slot, keys):
         for key in keys:
@@ -3800,7 +3821,7 @@ class App(tk.Tk):
         buttons.pack(fill='x')
         ttk.Button(buttons, text='Use this list', command=use).pack(side='right')
         ttk.Button(buttons, text='Cancel', command=dialog.destroy).pack(side='right', padx=6)
-        ttk.Button(buttons, text='Open folder', command=lambda: os.startfile(
+        ttk.Button(buttons, text='Open folder', command=lambda: yy1.open_path(
             os.path.dirname(found[0]))).pack(side='left')
         tree.bind('<Double-1>', use)
 
@@ -4841,8 +4862,13 @@ class App(tk.Tk):
                           'it in the browser.' % error)
                 return
             tag = release.get('tag_name', '')
+            # the program file for this system: the .exe on Windows, the
+            # file with "linux" in its name there
+            want = (lambda n: n.endswith('.exe')) if sys.platform.startswith('win') \
+                else (lambda n: 'linux' in n) if sys.platform.startswith('linux') \
+                else (lambda n: False)
             exe = next((a for a in release.get('assets', [])
-                        if a.get('name', '').lower().endswith('.exe')), None)
+                        if want(a.get('name', '').lower())), None)
             found.update(tag=tag, exe=exe)
             if version_tuple(tag) <= version_tuple(VERSION):
                 state.set('You have the latest version (%s; the latest release is %s).'
@@ -4853,8 +4879,9 @@ class App(tk.Tk):
                           % (tag.lstrip('v'), VERSION))
                 get_button.configure(state='normal')
             else:
-                state.set('Version %s is out, but it has no program file attached. '
-                          'See the release page.' % tag.lstrip('v'))
+                state.set('Version %s is out, but it has no program file for this '
+                          'system attached. See the release page, or update the '
+                          'source with git pull.' % tag.lstrip('v'))
 
         def do_check():
             check_button.configure(state='disabled')
@@ -4883,22 +4910,22 @@ class App(tk.Tk):
                       'settings and profiles carry over.' % path)
             if messagebox.askyesno(APP, 'Saved:\n%s\n\nShow it in its folder?' % path,
                                    parent=win):
-                try:
-                    os.startfile(os.path.dirname(path))
-                except (AttributeError, OSError):
-                    webbrowser.open(os.path.dirname(path))
+                yy1.open_path(os.path.dirname(path))
 
         def do_download():
             exe, tag = found.get('exe'), found.get('tag', '')
             if not exe:
                 return
+            windows = sys.platform.startswith('win')
             here = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) \
                 else os.path.join(os.path.expanduser('~'), 'Downloads')
             path = filedialog.asksaveasfilename(
                 parent=win, title='Save the new version as',
                 initialdir=here if os.path.isdir(here) else None,
-                initialfile='yy1_converter_%s.exe' % tag, defaultextension='.exe',
-                filetypes=[('Program', '*.exe')])
+                initialfile=('yy1_converter_%s.exe' if windows
+                             else 'yy1_converter_%s') % tag,
+                defaultextension='.exe' if windows else '',
+                filetypes=[('Program', '*.exe' if windows else '*')])
             if not path:
                 return
             get_button.configure(state='disabled')
@@ -4921,6 +4948,8 @@ class App(tk.Tk):
                     if total and done != total:
                         raise IOError('got %d of %d bytes' % (done, total))
                     os.replace(part, path)
+                    if not windows:
+                        os.chmod(path, 0o755)       # a program has to be runnable
                     later(downloaded, path, None)
                 except Exception as exc:
                     try:

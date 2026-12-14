@@ -1010,8 +1010,4 @@ class Guide(tk.Toplevel):
 
     def open_file(self, path):
         if path and os.path.exists(path):
-            try:
-                os.startfile(path)
-            except (AttributeError, OSError):
-                import webbrowser
-                webbrowser.open('file:///' + os.path.abspath(path).replace('\\', '/'))
+            yy1.open_path(path)
