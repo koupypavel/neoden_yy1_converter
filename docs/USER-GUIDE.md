@@ -63,7 +63,7 @@ The tabs, also in working order:
 
 | Tab | What it is for |
 |---|---|
-| **Feeders** | One row per reel (footprint + value, the way the machine groups parts): feeder slot, nozzle, head, speed, pick/place height, recognition mode, skip, rotation offset. Green = ready, amber = still on the default slot, red = something the machine would trip over, grey = skipped. Double-click a cell to edit it; right-click for nozzle, skip and merge. |
+| **Feeders** | One row per reel (footprint + value, the way the machine groups parts): feeder slot, nozzle, head, speed, pick/place height, recognition mode, skip, rotation offset. Green = ready, amber = still on the default slot, red = something the machine would trip over, grey = skipped. Double-click a cell to edit it (Mode and Head open their list at once); the Skip column is a tick box, one click switches it; right-click for nozzle, skip and merge. |
 | **Board** | The board drawn to scale, every part coloured by nozzle. Click a part for its reel's settings (a choice applies at once); right-click for nozzle, feeder slot, mode, head, rotation, skip and fiducial; double-click to jump to its row on the Feeders tab. Wheel zooms, dragging an empty spot pans, *Fit* resets. The other side is drawn faint. |
 | **Feeder bank** | The machine's 52 tape slots as a picture, with your feeder list and this board's reels overlaid. See [section 6](#6-the-feeder-list-reels-that-stay-on-the-machine). |
 | **Order & nozzles** | Placement order, where each nozzle starts (heads and station), the nozzle drawer, the nozzle-change plan. |
@@ -171,6 +171,10 @@ reels with where each goes — and a blue bar naming what is selected.
   what to take out first, what to check, what goes by hand — and the
   **completed list** as `.ods`: the feeder list with this board's reels in
   their slots, ready to be the list for the next board.
+- **The flexible feeders 53-80** (tube, tray, strip) are always drawn, in
+  the same boxes as the tape slots, so a reel can be dragged onto them.
+- **Clear all** starts over: take this board's reels out of every slot, or
+  empty the feeder list itself. Undo brings either back.
 - **Moving a reel:** drag it. Drag a row of the right-hand table onto a
   slot in the picture, or drag a reel from one slot to another. Dropped on
   a slot that already holds a board reel, a slot-to-slot drag swaps the

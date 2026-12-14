@@ -95,7 +95,7 @@ TYPE_COLUMNS = [
     ('pick_h', 'Pick mm', 60, 'center', True),
     ('place_h', 'Place mm', 62, 'center', True),
     ('mode', 'Mode', 100, 'center', True),
-    ('skip', 'Skip', 44, 'center', True),
+    ('skip', 'Skip', 64, 'center', True),
     ('rot_offset', 'Rot +', 50, 'center', True),
     ('refs', 'Designators', 320, 'w', False),
 ]
@@ -115,8 +115,15 @@ PART_COLUMNS = [
     ('pick_h', 'Pick mm', 60, 'center', True),
     ('place_h', 'Place mm', 62, 'center', True),
     ('mode', 'Mode', 100, 'center', True),
-    ('skip', 'Skip', 44, 'center', True),
+    ('skip', 'Skip', 64, 'center', True),
 ]
+
+# The Skip cell is a tick box: one click switches it.
+SKIP_ON, SKIP_OFF = '\u2611 skip', '\u2610'
+
+
+def show_skip(value):
+    return SKIP_ON if value else SKIP_OFF
 
 ORDER_LABELS = [
     ('ref', 'Designator order',
@@ -387,6 +394,7 @@ class EditableTree(ttk.Treeview):
                         stretch=(field in ('refs', 'comment')))
         self._editor = None
         self._sort_desc = {}
+        self.bind('<Button-1>', self._tick)
         self.bind('<Double-1>', self._begin)
         self.bind('<Return>', self._begin)
         self.bind('<Key>', self._typed)
@@ -441,7 +449,21 @@ class EditableTree(ttk.Treeview):
                 return 'break'
         return None
 
+    def _tick(self, event):
+        """One click on a Skip cell switches it, like a tick box."""
+        row, field = self._cell_at(event)
+        if field != 'skip' or 'skip' not in self.editable or not row:
+            return None
+        self.cancel()
+        self.selection_set(row)
+        self.focus(row)
+        self.on_edit(row, 'skip', '0' if self.set(row, 'skip') == SKIP_ON else '1')
+        return 'break'
+
     def _begin(self, event):
+        if not (isinstance(event, tk.Event) and event.type == tk.EventType.KeyPress) \
+                and self._cell_at(event)[1] == 'skip':
+            return self._tick(event)    # every click switches, as a tick box does
         if isinstance(event, tk.Event) and event.type == tk.EventType.KeyPress:
             row = self.focus()
             field = next((f for f in self.fields if f in self.editable), None)
@@ -470,8 +492,8 @@ class EditableTree(ttk.Treeview):
             widget = ttk.Combobox(self, values=HEAD_CHOICES, state='readonly')
             widget.set(current)
         elif field == 'skip':
-            widget = ttk.Combobox(self, values=['0', '1'], state='readonly')
-            widget.set(current)
+            self.on_edit(row, 'skip', '0' if current == SKIP_ON else '1')
+            return
         elif field == 'nozzle':
             # The list is the machine's nozzles; a name outside it can still
             # be typed, for a custom tip.
@@ -489,9 +511,31 @@ class EditableTree(ttk.Treeview):
         widget.bind('<Return>', lambda e: self._commit('down'))
         widget.bind('<Tab>', lambda e: self._commit('right'))
         widget.bind('<Escape>', lambda e: self.cancel())
-        widget.bind('<FocusOut>', lambda e: self._commit(None))
+        widget.bind('<FocusOut>', lambda e, w=widget: self._left(w))
         if isinstance(widget, ttk.Combobox):
             widget.bind('<<ComboboxSelected>>', lambda e: self._commit(None))
+            if str(widget.cget('state')) == 'readonly':
+                # a fixed choice: open the list at once, no second click
+                self.after(30, lambda w=widget: self._drop(w))
+
+    def _left(self, widget):
+        """Focus left the editor: commit, unless it only went into the
+        editor's own drop-down list."""
+        try:
+            now = str(self.tk.call('focus'))
+        except tk.TclError:
+            now = ''
+        if now.startswith(str(widget) + '.'):
+            return
+        if self._editor and self._editor[0] is widget:
+            self._commit(None)
+
+    def _drop(self, widget):
+        if self._editor and self._editor[0] is widget:
+            try:
+                widget.tk.call('ttk::combobox::Post', widget)
+            except tk.TclError:
+                pass
 
     def cancel(self, *_):
         if self._editor:
@@ -515,7 +559,7 @@ class EditableTree(ttk.Treeview):
                 self.see(nxt)
         elif step == 'right':
             after = self.fields[self.fields.index(field) + 1:]
-            nxt = next((f for f in after if f in self.editable), None)
+            nxt = next((f for f in after if f in self.editable and f != 'skip'), None)
             if nxt:
                 self.after(1, lambda: self.edit(row, nxt))
         return 'break'
@@ -2616,6 +2660,17 @@ class App(tk.Tk):
                                                'to edit the list.', foreground='#666')
         ttk.Button(panel, text='Update list from this board',
                    command=self.bank_update_from_board).pack(side='right')
+        clear = ttk.Menubutton(panel, text='Clear all')
+        clear.pack(side='right', padx=(0, 6))
+        choices = tk.Menu(clear, tearoff=0)
+        choices.add_command(label="Take this board's reels out of every slot",
+                            command=self.bank_clear_board)
+        choices.add_command(label='Empty the feeder list (every slot free)…',
+                            command=self.bank_clear_list)
+        clear['menu'] = choices
+        Tip(clear, "Start over: take this board's reels out of the slots, so "
+                   'they can be dragged in afresh, or empty the feeder list '
+                   'itself. Undo brings either back.')
         ttk.Button(panel, text='Save list as…',
                    command=self.bank_save_as).pack(side='right', padx=6)
         earlier = ttk.Button(panel, text='Earlier lists…', command=self.bank_history)
@@ -2946,19 +3001,14 @@ class App(tk.Tk):
         y = margin
         for numbers, title in rows:
             per_row = len(numbers)
-            if per_row != 26 and self._bank_selected not in numbers and not any(
-                    state[n][1] or (state[n][0] and state[n][0][2]) for n in numbers):
-                # nothing on the flexible bank: one line, not a row of boxes
-                canvas.create_text(margin, y, anchor='nw', fill='#666', font=('', 8),
-                                   text=title + ' -- nothing on it')
-                y += px(20)
-                continue
             canvas.create_text(margin, y, anchor='nw', text=title, fill='#666',
                                font=('', 8))
             y += px(13)
             w = (cw - 2 * margin) / per_row
-            tape = per_row == 26
-            h = box_h if tape else px(30)
+            # the flexible bank is drawn like the tape rows: always there,
+            # same boxes, so a reel can be dragged onto it
+            tape = True
+            h = box_h
             fit = max(4, int((w - 6) / px(6.2)))
             for i, slot in enumerate(numbers):
                 row, keys, s = state[slot]
@@ -2970,7 +3020,8 @@ class App(tk.Tk):
                 if listed and row[3]:
                     fp = row[3]                     # the list's footprint column
                     list_lines.append('0' + fp if fp.isdigit() and len(fp) == 3 else fp)
-                list_fill = colours['listed'] if listed else colours['empty']
+                list_fill = colours['listed'] if listed else colours[
+                    'flex' if slot > yy1.TAPE_LAST and not row else 'empty']
                 board_lines = []
                 if keys:
                     board_fill = colours[s]
@@ -3471,6 +3522,45 @@ class App(tk.Tk):
         lib.clear(slot)
         path = self._bank_saved()
         self.say('feeder list: slot %d cleared, saved to %s' % (slot, path))
+        self.draw_bank()
+
+    def bank_clear_board(self):
+        """Every reel of this side out of its slot. They count as having no
+        slot, so a later match places them again; reels skipped by hand stay
+        as they are."""
+        if not self.result:
+            return
+        profile, cleared = self.result.profile, []
+        for key, parts in self.result.type_rows(self.side.get()).items():
+            if profile.settings_for(parts[0]['package'], parts[0]['comment'])['skip']:
+                continue
+            profile.set_type(key, 'skip', 1)
+            profile.types[key]['feeder_source'] = 'noslot'
+            cleared.append(key)
+        if not cleared:
+            self.say('no reel of this side is in a slot')
+            return
+        self._bank_selected = None
+        self.say('%d reels taken out of their slots -- drag them onto slots, or '
+                 'Match board to list' % len(cleared))
+        self.mark_dirty()
+        self.refresh()
+
+    def bank_clear_list(self):
+        lib = self.library
+        loaded = lib.loaded() if lib else []
+        if not loaded:
+            self.say('the feeder list is already empty')
+            return
+        if not messagebox.askyesno(
+                APP, 'Empty all %d slots of the feeder list?\n\nThe list as it is '
+                     'now is kept under Earlier lists…, and Undo brings it back.'
+                     % len(loaded)):
+            return
+        for row in lib.rows:
+            lib.clear(row[0])
+        path = self._bank_saved()
+        self.say('feeder list: all %d slots emptied, saved to %s' % (len(loaded), path))
         self.draw_bank()
 
     def bank_update_from_board(self):
@@ -4219,7 +4309,7 @@ class App(tk.Tk):
                 'head': first['head'],
                 'speed': first['speed'], 'pick_h': '%g' % first['pick_h'],
                 'place_h': '%g' % first['place_h'],
-                'mode': show_mode(first['mode']), 'skip': first['skip'],
+                'mode': show_mode(first['mode']), 'skip': show_skip(first['skip']),
                 'rot_offset': '%g' % settings.get('rot_offset', 0.0),
                 'refs': ', '.join(refs),
             }
@@ -4254,7 +4344,7 @@ class App(tk.Tk):
                 'head': part['head'], 'speed': part['speed'],
                 'pick_h': '%g' % part['pick_h'],
                 'place_h': '%g' % part['place_h'],
-                'mode': show_mode(part['mode']), 'skip': part['skip'],
+                'mode': show_mode(part['mode']), 'skip': show_skip(part['skip']),
             }
             state, _ = self.reel_state(key, part, pinned)
             # A designator with its own settings shows blue unless something
