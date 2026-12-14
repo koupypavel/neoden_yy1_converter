@@ -169,7 +169,12 @@ reels with where each goes — and a blue bar naming what is selected.
   what to take out first, what to check, what goes by hand — and the
   **completed list** as `.ods`: the feeder list with this board's reels in
   their slots, ready to be the list for the next board.
-- **Moving a reel:** click the reel in the right-hand table, then a slot,
+- **Moving a reel:** drag it. Drag a row of the right-hand table onto a
+  slot in the picture, or drag a reel from one slot to another. Dropped on
+  a slot that already holds a board reel, a slot-to-slot drag swaps the
+  two; a drag from the table takes the other reel out (it becomes "place
+  by hand" and can be dragged elsewhere). Drag a reel from its slot back
+  onto the table to take it out. Clicking still works: reel, then slot,
   then *Put … into slot N*. Right-click a slot to take a reel out, or to
   correct what the list says is there. *Update list from this board* writes
   every slot the board uses into the list.

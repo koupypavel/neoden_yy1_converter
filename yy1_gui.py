@@ -2540,6 +2540,8 @@ class App(tk.Tk):
         self.bank.bind('<Button-1>', self._bank_click)
         self.bank.bind('<Button-3>', self._bank_menu)
         self.bank.bind('<Motion>', self._bank_hover)
+        self.bank.bind('<B1-Motion>', self._drag_move)
+        self.bank.bind('<ButtonRelease-1>', self._drag_drop)
 
         # What is selected, in words, where the eye is: the slot and the
         # reel, and one button to put the one into the other.
@@ -2584,8 +2586,8 @@ class App(tk.Tk):
             'keep their slot, every other reel is set to Skip and goes on the '
             'bench. Tick "Skipped parts out of CSV" (next to Export) to keep them out '
             'of the file altogether.')
-        self.bank_info = ttk.Label(panel, text='Click a slot. Right-click to edit '
-                                               'the list.', foreground='#666')
+        self.bank_info = ttk.Label(panel, text='Drag a reel onto a slot. Right-click '
+                                               'to edit the list.', foreground='#666')
         ttk.Button(panel, text='Update list from this board',
                    command=self.bank_update_from_board).pack(side='right')
         ttk.Button(panel, text='Save list as…',
@@ -2641,6 +2643,10 @@ class App(tk.Tk):
             tree.tag_configure('spare', foreground='#888')
         self.list_tree.bind('<<TreeviewSelect>>', self._list_pick)
         self.board_tree.bind('<<TreeviewSelect>>', self._board_pick)
+        # a reel is dragged from this table onto a slot in the picture
+        self.board_tree.bind('<ButtonPress-1>', self._drag_press_tree, add='+')
+        self.board_tree.bind('<B1-Motion>', self._drag_move, add='+')
+        self.board_tree.bind('<ButtonRelease-1>', self._drag_drop, add='+')
         for tree in (self.list_tree, self.board_tree):
             # when the divider moves, the selected row stays in view
             tree.bind('<Configure>', lambda e, t=tree: t.selection() and
@@ -3097,10 +3103,100 @@ class App(tk.Tk):
                 tree.see(chosen[0])
 
     def _bank_slot_at(self, event):
-        for item in self.bank.find_overlapping(event.x, event.y, event.x, event.y):
+        return self._bank_slot_xy(event.x, event.y)
+
+    def _bank_slot_xy(self, x, y):
+        for item in self.bank.find_overlapping(x, y, x, y):
             if item in self._bank_items:
                 return self._bank_items[item]
         return None
+
+    # -- drag and drop: a reel from the table, or from its slot, onto a slot
+    _drag = None
+
+    def _drag_press_tree(self, event):
+        row = self.board_tree.identify_row(event.y)
+        self._drag = None
+        if row.startswith('reel:') and self.result:
+            self._drag = {'key': row[len('reel:'):], 'from': None,
+                          'x': event.x_root, 'y': event.y_root, 'tip': None}
+
+    def _drag_target(self, event):
+        """The slot under the pointer, or 'table' over the reel table."""
+        under = self.winfo_containing(event.x_root, event.y_root)
+        if under is self.bank:
+            return self._bank_slot_xy(event.x_root - self.bank.winfo_rootx(),
+                                      event.y_root - self.bank.winfo_rooty())
+        if under is self.board_tree:
+            return 'table'
+        return None
+
+    def _drag_move(self, event):
+        drag = self._drag
+        if not drag:
+            return
+        if not drag['tip']:
+            if abs(event.x_root - drag['x']) + abs(event.y_root - drag['y']) < 8:
+                return
+            tip = tk.Toplevel(self)
+            tip.overrideredirect(True)
+            try:
+                tip.attributes('-topmost', True)
+            except tk.TclError:
+                pass
+            tk.Label(tip, text=drag['key'].replace('|', '  '), background='#0a5fd0',
+                     foreground='white', padx=6, pady=2).pack()
+            drag['tip'] = tip
+            self.configure(cursor='hand2')
+        drag['tip'].geometry('+%d+%d' % (event.x_root + 14, event.y_root + 10))
+        self.bank.delete('dragmark')
+        slot = self._drag_target(event)
+        if isinstance(slot, int):
+            boxes = [self.bank.bbox(i) for i, s in self._bank_items.items() if s == slot]
+            boxes = [b for b in boxes if b]
+            if boxes:
+                self.bank.create_rectangle(
+                    min(b[0] for b in boxes), min(b[1] for b in boxes),
+                    max(b[2] for b in boxes), max(b[3] for b in boxes),
+                    outline='#0a8f2f', width=4, tags='dragmark')
+            self.bank_info.configure(text='drop: ' + self._bank_describe(slot))
+        elif slot == 'table' and drag['from']:
+            self.bank_info.configure(text='drop: take the reel out of slot %d '
+                                          '(place by hand)' % drag['from'])
+
+    def _drag_drop(self, event):
+        drag, self._drag = self._drag, None
+        if not drag or not drag['tip']:
+            return
+        drag['tip'].destroy()
+        self.configure(cursor='')
+        self.bank.delete('dragmark')
+        slot, key = self._drag_target(event), drag['key']
+        if not self.result or key not in self.result.type_rows(self.side.get()):
+            return
+        if slot == 'table':
+            if drag['from']:
+                self.bank_unassign([key])
+            return
+        if not isinstance(slot, int) or slot == drag['from']:
+            return
+        state = self._bank_state()
+        others = [k for k in state.get(slot, (None, [], ''))[1] if k != key]
+        profile = self.result.profile
+        home = drag['from']
+        if others and home and state.get(home, (None, [], ''))[1] == [key]:
+            # slot to slot onto a taken one: the two reels change places
+            for other in others:
+                profile.set_type(other, 'feeder', home)
+            self.say('slot %d: %s (swapped)' % (home, ', '.join(
+                k.replace('|', ' ') for k in others)))
+        elif others:
+            for other in others:
+                profile.set_type(other, 'skip', 1)
+                profile.types[other].pop('feeder_source', None)
+            self.say('taken out of slot %d, place by hand or drag elsewhere: %s'
+                     % (slot, ', '.join(k.replace('|', ' ') for k in others)))
+        self.bank_assign(slot, [key])
 
     def _bank_describe(self, slot):
         row, keys, s = self._bank_state()[slot]
@@ -3125,6 +3221,10 @@ class App(tk.Tk):
             return
         self._bank_select(slot=slot, from_slot=True)
         self.bank_info.configure(text=self._bank_describe(slot))
+        # a slot holding one of the board's reels can be dragged elsewhere
+        keys = self._bank_state().get(slot, (None, [], ''))[1]
+        self._drag = {'key': keys[0], 'from': slot, 'x': event.x_root,
+                      'y': event.y_root, 'tip': None} if keys else None
 
     def _bank_menu(self, event):
         slot = self._bank_slot_at(event)
