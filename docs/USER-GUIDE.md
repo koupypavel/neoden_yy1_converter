@@ -71,6 +71,12 @@ The tabs, also in working order:
 | **Job header** | Panelisation, fiducial and offset, rotation offset, file format, and the four nozzle-change rows the machine reads. |
 | **Manual** | The built-in reference: every column, nozzle photos, the feeder banks, the rules the planner follows. |
 
+**A new version:** *Help → Check for a new version…* asks GitHub for the
+latest release. When there is one, *Download…* saves the new program as
+its own file (next to the one you are running); close the old one and start
+the new. Settings and profiles carry over. *Help → About…* shows the
+version you have. The program goes online only when you press these.
+
 The status line at the bottom counts what is ready and what needs
 attention. Tick **Report** at its right end (or *View → Report*) to show
 the report box, which says what every action did line by line. It is

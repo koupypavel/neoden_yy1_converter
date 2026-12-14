@@ -1,7 +1,11 @@
 # Security
 
-This is a desktop tool that reads CAD exports and writes CSV files. It makes
-no network connections and runs no code from the files it reads. The Altium
+This is a desktop tool that reads CAD exports and writes CSV files. It runs
+no code from the files it reads and makes no network connection on its own.
+The only exception is *Help → Check for a new version*: when you press it,
+the program asks GitHub for this project's latest release, and *Download*
+fetches that release's program file from GitHub. Nothing about you or your
+boards is sent. The Altium
 reader parses a binary container; the PADS and KiCad readers parse text.
 
 **Supported version:** the latest release on the

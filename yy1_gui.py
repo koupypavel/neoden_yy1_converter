@@ -82,6 +82,14 @@ import eagle2yy1 as e2y
 import yy1help as HELP
 
 APP = 'NeoDen YY1 converter'
+VERSION = '1.4.0'
+REPO = 'koupypavel/neoden_yy1_converter'
+HOME_URL = 'https://github.com/' + REPO
+LATEST_API = 'https://api.github.com/repos/%s/releases/latest' % REPO
+
+
+def version_tuple(text):
+    return tuple(int(n) for n in re.findall(r'\d+', text)[:3])
 
 # (field, heading, width, anchor, editable)
 TYPE_COLUMNS = [
@@ -905,6 +913,10 @@ class App(tk.Tk):
         helpm.add_command(label='Manual',
                           command=lambda: self.book.select(self.tabs['manual']))
         helpm.add_command(label='Feeder banks and modes', command=self.show_help)
+        helpm.add_separator()
+        helpm.add_command(label='Check for a new version…',
+                          command=lambda: self.about(check=True))
+        helpm.add_command(label='About…', command=self.about)
         menu.add_cascade(label='Help', menu=helpm)
         self.config(menu=menu)
         self.bind('<Control-o>', lambda e: self.open_project())
@@ -4760,6 +4772,171 @@ class App(tk.Tk):
             folder = os.path.normpath(folder)
             if self.export(folder):
                 self.result.export_dir = folder
+
+    # -- About, and getting a new version. Nothing here runs by itself: the
+    # program goes online only when Check or Download is pressed.
+    def about(self, check=False):
+        import threading
+        import webbrowser
+        win = tk.Toplevel(self)
+        win.title('About ' + APP)
+        win.transient(self)
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=16)
+        body.pack(fill='both', expand=True)
+        ttk.Label(body, text=APP, font=('', 14, 'bold')).pack(anchor='w')
+        ttk.Label(body, text='Version %s' % VERSION).pack(anchor='w', pady=(2, 8))
+        ttk.Label(body, justify='left', wraplength=px(420),
+                  text='KiCad, PADS, Altium and Eagle boards to NeoDen YY1 '
+                       'placement files. MIT licence.').pack(anchor='w')
+        link = ttk.Label(body, text=HOME_URL, foreground='#0a5fd0', cursor='hand2')
+        link.pack(anchor='w', pady=(4, 10))
+        link.bind('<Button-1>', lambda e: webbrowser.open(HOME_URL))
+        state = tk.StringVar(value='Press Check to ask GitHub for the latest release. '
+                                   'Nothing is sent but the request itself.')
+        ttk.Label(body, textvariable=state, wraplength=px(420),
+                  justify='left').pack(anchor='w', pady=(0, 10))
+        bar = ttk.Progressbar(body, length=px(420), mode='determinate')
+        row = ttk.Frame(body)
+        row.pack(fill='x')
+        check_button = ttk.Button(row, text='Check for a new version')
+        check_button.pack(side='left')
+        get_button = ttk.Button(row, text='Download…', state='disabled')
+        get_button.pack(side='left', padx=6)
+        page_button = ttk.Button(row, text='Release page',
+                                 command=lambda: webbrowser.open(HOME_URL + '/releases/latest'))
+        page_button.pack(side='left')
+        ttk.Button(row, text='Close', command=win.destroy).pack(side='right')
+        found = {}
+
+        import queue
+        inbox = queue.Queue()
+
+        def later(fn, *args):
+            # the worker thread never touches the window: it leaves a note
+            inbox.put((fn, args))
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            try:
+                while True:
+                    fn, args = inbox.get_nowait()
+                    fn(*args)
+            except queue.Empty:
+                pass
+            win.after(80, poll)
+        poll()
+
+        def fetch(url):
+            import urllib.request
+            request = urllib.request.Request(url, headers={
+                'User-Agent': 'yy1-converter', 'Accept': 'application/vnd.github+json'})
+            return urllib.request.urlopen(request, timeout=20)
+
+        def checked(release, error):
+            check_button.configure(state='normal')
+            if error:
+                state.set('Could not reach GitHub: %s\nThe Release page button opens '
+                          'it in the browser.' % error)
+                return
+            tag = release.get('tag_name', '')
+            exe = next((a for a in release.get('assets', [])
+                        if a.get('name', '').lower().endswith('.exe')), None)
+            found.update(tag=tag, exe=exe)
+            if version_tuple(tag) <= version_tuple(VERSION):
+                state.set('You have the latest version (%s; the latest release is %s).'
+                          % (VERSION, tag or '?'))
+            elif exe:
+                state.set('Version %s is out -- you have %s. Download saves the new '
+                          'program as its own file; this one keeps running.'
+                          % (tag.lstrip('v'), VERSION))
+                get_button.configure(state='normal')
+            else:
+                state.set('Version %s is out, but it has no program file attached. '
+                          'See the release page.' % tag.lstrip('v'))
+
+        def do_check():
+            check_button.configure(state='disabled')
+            state.set('Asking GitHub…')
+
+            def work():
+                try:
+                    import json
+                    with fetch(LATEST_API) as reply:
+                        later(checked, json.loads(reply.read().decode('utf-8')), None)
+                except Exception as exc:
+                    later(checked, None, exc)
+            threading.Thread(target=work, daemon=True).start()
+
+        def progress(done, total):
+            bar.configure(maximum=max(total, 1), value=done)
+            state.set('Downloading… %.1f of %.1f MB' % (done / 1e6, total / 1e6))
+
+        def downloaded(path, error):
+            bar.pack_forget()
+            get_button.configure(state='normal')
+            if error:
+                state.set('The download failed: %s' % error)
+                return
+            state.set('Saved %s\nClose this program and start the new file. Your '
+                      'settings and profiles carry over.' % path)
+            if messagebox.askyesno(APP, 'Saved:\n%s\n\nShow it in its folder?' % path,
+                                   parent=win):
+                try:
+                    os.startfile(os.path.dirname(path))
+                except (AttributeError, OSError):
+                    webbrowser.open(os.path.dirname(path))
+
+        def do_download():
+            exe, tag = found.get('exe'), found.get('tag', '')
+            if not exe:
+                return
+            here = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) \
+                else os.path.join(os.path.expanduser('~'), 'Downloads')
+            path = filedialog.asksaveasfilename(
+                parent=win, title='Save the new version as',
+                initialdir=here if os.path.isdir(here) else None,
+                initialfile='yy1_converter_%s.exe' % tag, defaultextension='.exe',
+                filetypes=[('Program', '*.exe')])
+            if not path:
+                return
+            get_button.configure(state='disabled')
+            bar.pack(before=row, anchor='w', pady=(0, 10))
+            total = int(exe.get('size') or 0)
+
+            def work():
+                part = path + '.part'
+                try:
+                    done = 0
+                    with fetch(exe['browser_download_url']) as reply, \
+                            open(part, 'wb') as out:
+                        while True:
+                            block = reply.read(1 << 16)
+                            if not block:
+                                break
+                            out.write(block)
+                            done += len(block)
+                            later(progress, done, total)
+                    if total and done != total:
+                        raise IOError('got %d of %d bytes' % (done, total))
+                    os.replace(part, path)
+                    later(downloaded, path, None)
+                except Exception as exc:
+                    try:
+                        os.remove(part)
+                    except OSError:
+                        pass
+                    later(downloaded, None, exc)
+            threading.Thread(target=work, daemon=True).start()
+
+        check_button.configure(command=do_check)
+        get_button.configure(command=do_download)
+        win.update_idletasks()
+        win.geometry('+%d+%d' % (self.winfo_rootx() + px(120), self.winfo_rooty() + px(100)))
+        if check:
+            do_check()
+        return win
 
     def show_help(self):
         messagebox.showinfo(
