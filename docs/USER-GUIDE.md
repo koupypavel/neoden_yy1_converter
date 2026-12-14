@@ -57,7 +57,7 @@ preview says so, and draws the other side's parts faintly for orientation.
 
 The top bar is the job in order: **Guide…**, **Undo / Redo**, the **Open**
 buttons, the **Side** (one file per side), then the two big buttons —
-**Set up board** and **Export** (next to the board, or **to SD card…**).
+**Set up board** and **Export…**, which asks for the folder to write to.
 
 The tabs, also in working order:
 
@@ -71,8 +71,10 @@ The tabs, also in working order:
 | **Job header** | Panelisation, fiducial and offset, rotation offset, file format, and the four nozzle-change rows the machine reads. |
 | **Manual** | The built-in reference: every column, nozzle photos, the feeder banks, the rules the planner follows. |
 
-The **Report** box under the tabs says what every action did; the status
-line at the bottom counts what is ready and what needs attention.
+The status line at the bottom counts what is ready and what needs
+attention. Tick **Report** at its right end (or *View → Report*) to show
+the report box, which says what every action did line by line. It is
+hidden to begin with.
 
 ## 4. A job, step by step: the Guide
 
@@ -187,7 +189,8 @@ reels with where each goes — and a blue bar naming what is selected.
 
 ## 7. Export, and what goes to the machine
 
-**Export** writes, next to the board (or to the SD card with *to SD card…*):
+**Export…** asks for the folder (it opens next to the board; pick the SD
+card to write there) and writes:
 
 - `<board>_yy1_top.csv` (and `_bottom.csv`) — the machine's own 13-column
   file with the job header: panel, fiducial, nozzle changes.

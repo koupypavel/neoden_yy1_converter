@@ -542,6 +542,7 @@ class App(tk.Tk):
         self.omit_var = tk.BooleanVar(value=False)
         self.tabs = {}           # name -> notebook index
         self.status = tk.StringVar(value='Open a KiCad project, or a YY1 CSV.')
+        self.report_var = tk.BooleanVar(value=bool(self.setting('show_report', False)))
         self.library = None      # reels that stay on the machine, if a list is loaded
         self.type_rows = {}      # tree item id -> type key
         self._type_order = []    # display order, kept stable across edits
@@ -652,16 +653,13 @@ class App(tk.Tk):
         bar = row.group(east=True)
         ttk.Button(bar, text='Save profile',
                    command=self.save_profile).pack(side='left', padx=(0, 12))
-        export = ttk.Button(bar, text='  Export  ', command=self.export,
+        export = ttk.Button(bar, text='  Export…  ', command=self.export_as,
                             style='Accent.TButton')
         export.pack(side='left', ipady=px(2))
-        Tip(export, 'Writes the CSV for the machine next to the board, with '
-                    'the operator sheet and a copy of the profile. Format and '
-                    'the skipped parts: Job header tab.')
-        card = ttk.Button(bar, text='  to SD card…  ', command=self.export_as,
-                          style='Accent.TButton')
-        card.pack(side='left', ipady=px(2), padx=(4, 0))
-        Tip(card, 'The same, into a folder you choose -- the SD card.')
+        Tip(export, 'Asks for the folder -- next to the board, the SD card, '
+                    'anywhere -- and writes the CSV for the machine there, with '
+                    'the sheets and a copy of the profile. What is written, the '
+                    'format and the skipped parts: Job header tab.')
 
         main = ttk.PanedWindow(self, orient='vertical')
         main.pack(fill='both', expand=True, padx=8, pady=(0, 4))
@@ -759,7 +757,11 @@ class App(tk.Tk):
         # Log
         frame = ttk.LabelFrame(main, text='Report  (drag the divider above to resize)',
                                padding=4)
-        main.add(frame, weight=0)
+        self._report_frame = frame
+        # The report is detail most jobs never need: hidden until asked for
+        # (the Report box in the status line, or the View menu), remembered.
+        if self.report_var.get():
+            main.add(frame, weight=0)
         # a short screen gets a short report; the divider gives it room back
         short = self.winfo_screenheight() / HIDPI < 900
         self.log = tk.Text(frame, height=4 if short else 7, wrap='none',
@@ -771,8 +773,24 @@ class App(tk.Tk):
 
         foot = ttk.Frame(self, padding=(8, 2, 8, 6))
         foot.pack(side='bottom', fill='x', before=main)
+        box = ttk.Checkbutton(foot, text='Report', variable=self.report_var,
+                              command=self.toggle_report)
+        box.pack(side='right')
+        Tip(box, 'Shows or hides the report: what every action did, line by line.')
         ttk.Label(foot, textvariable=self.status, foreground='#444').pack(
             side='left', fill='x', expand=True)
+
+    def toggle_report(self):
+        main, frame = self._main_split, self._report_frame
+        shown = str(frame) in main.panes()
+        if self.report_var.get() and not shown:
+            main.add(frame, weight=0)
+            self._main_height = 0
+            self.after_idle(self._fit_report)
+            self.log.see('end')
+        elif not self.report_var.get() and shown:
+            main.forget(frame)
+        self.set_setting('show_report', bool(self.report_var.get()))
 
     def _fit_report(self):
         """When the window changes height, the report gets about a fifth of
@@ -780,7 +798,7 @@ class App(tk.Tk):
         still works; it holds until the window is resized again."""
         main = self._main_split
         height = main.winfo_height()
-        if height < 100 or height == self._main_height:
+        if height < 100 or height == self._main_height or len(main.panes()) < 2:
             return
         self._main_height = height
         line = tkfont.Font(font=self.log.cget('font')).metrics('linespace')
@@ -819,9 +837,10 @@ class App(tk.Tk):
         files.add_command(label='Import settings from a machine CSV…',
                           command=self.import_machine)
         files.add_separator()
-        files.add_command(label='Export next to the board', accelerator='Ctrl+E',
+        files.add_command(label='Export…', accelerator='Ctrl+E',
+                          command=self.export_as)
+        files.add_command(label='Export next to the board (no question)',
                           command=self.export)
-        files.add_command(label='Export to SD card…', command=self.export_as)
         files.add_separator()
         files.add_command(label='Quit', command=self.quit_app)
         menu.add_cascade(label='File', menu=files)
@@ -831,6 +850,11 @@ class App(tk.Tk):
                           command=self.survey_projects)
         menu.add_cascade(label='Tools', menu=tools)
 
+        view = tk.Menu(menu, tearoff=0)
+        view.add_checkbutton(label='Report', variable=self.report_var,
+                             command=self.toggle_report)
+        menu.add_cascade(label='View', menu=view)
+
         helpm = tk.Menu(menu, tearoff=0)
         helpm.add_command(label='Manual',
                           command=lambda: self.book.select(self.tabs['manual']))
@@ -839,7 +863,7 @@ class App(tk.Tk):
         self.config(menu=menu)
         self.bind('<Control-o>', lambda e: self.open_project())
         self.bind('<Control-s>', lambda e: self.save_profile())
-        self.bind('<Control-e>', lambda e: self.export())
+        self.bind('<Control-e>', lambda e: self.export_as())
 
     def _tree(self, parent, columns, on_edit):
         wrap = ttk.Frame(parent)
@@ -4633,10 +4657,17 @@ class App(tk.Tk):
     def export_as(self):
         if not self.result:
             return
+        # Opens where the last export of this board went, else next to it.
+        start = getattr(self.result, 'export_dir', '') or self.result.outdir or ''
+        if not os.path.isdir(start):
+            start = os.path.dirname(self.result.profile_path or '') or ''
         folder = filedialog.askdirectory(
-            title='Where to write (the SD card, for instance)')
+            title='Export to which folder? (next to the board, the SD card, ...)',
+            initialdir=start if os.path.isdir(start) else None, mustexist=False)
         if folder:
-            self.export(folder)
+            folder = os.path.normpath(folder)
+            if self.export(folder):
+                self.result.export_dir = folder
 
     def show_help(self):
         messagebox.showinfo(
