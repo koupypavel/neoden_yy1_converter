@@ -954,6 +954,18 @@ class App(tk.Tk):
                                         command=self.omit_changed)
         self.omit_box.pack(side='left')
         Tip(self.omit_box, HELP.tip('omit'))
+        # What Export and "to SD card" write. Everything unless unticked;
+        # the choice belongs to the user, so it is kept for every board.
+        r = ttk.Frame(opts)
+        r.pack(anchor='w', pady=(8, 0))
+        ttk.Label(r, text='Export writes').pack(side='left')
+        saved = self.setting('export_parts', {}) or {}
+        self.export_vars = {}
+        for key, text in self.EXPORT_PARTS:
+            var = tk.BooleanVar(value=bool(saved.get(key, True)))
+            self.export_vars[key] = var
+            ttk.Checkbutton(r, text=text, variable=var,
+                            command=self.export_parts_changed).pack(side='left', padx=(8, 0))
 
         nz = ttk.LabelFrame(parent, text='Nozzle changes', padding=10)
         nz.pack(fill='x')
@@ -3220,7 +3232,7 @@ class App(tk.Tk):
                 text='%d on the machine, %d to LOAD, %d with no slot -- details in the log.'
                      % (len(matched), len(new), len(manual)))
 
-    def write_loading_sheet(self, folder=None, quiet=False):
+    def write_loading_sheet(self, folder=None, quiet=False, sheet=True, ods=True):
         """The operator's feeder sheet for this side, beside the project --
         or in `folder` (the export's, so it goes to the SD card too)."""
         if not self.result:
@@ -3228,6 +3240,15 @@ class App(tk.Tk):
         folder = folder or os.path.dirname(self.result.profile_path or '') or \
             self.result.outdir or '.'
         base = os.path.join(folder, '%s_yy1' % (self.result.prefix or 'board'))
+        if not sheet:
+            if ods and self.library:
+                name = '%s_feeders_%s.ods' % (base, 'top' if self.side.get() == 'T'
+                                              else 'bottom')
+                try:
+                    self.completed_library().save_ods(name)
+                except (IOError, OSError) as exc:
+                    self.say('could not write %s: %s' % (name, exc))
+            return ('', '')
         try:
             paths = yy1.write_loading_sheet(
                 base, self.result.type_rows(self.side.get()), self.result.profile,
@@ -3244,7 +3265,7 @@ class App(tk.Tk):
         # And the list as it will be once the sheet is done: the feeder
         # list with this board's reels in their slots, ready to be the next
         # feeders.ods.
-        if self.library:
+        if self.library and ods:
             ods = '%s_feeders_%s.ods' % (base, 'top' if self.side.get() == 'T' else 'bottom')
             try:
                 self.completed_library().save_ods(ods)
@@ -4427,28 +4448,50 @@ class App(tk.Tk):
         self.mark_dirty()
         self.refresh()
 
+    EXPORT_PARTS = (('top', 'Top side file'), ('bottom', 'Bottom side file'),
+                    ('sheet', 'Operator sheet'), ('loading', 'Loading sheet'),
+                    ('list', 'Feeder list (.ods)'), ('profile', 'Profile copy'))
+
+    def export_part(self, key):
+        var = getattr(self, 'export_vars', {}).get(key)
+        return True if var is None else bool(var.get())
+
+    def export_parts_changed(self):
+        self.set_setting('export_parts',
+                         dict((k, bool(v.get())) for k, v in self.export_vars.items()))
+
     def export(self, outdir=None):
         if not self.result:
             return
+        want = self.export_part
+        sides = ('T' if want('top') else '') + ('B' if want('bottom') else '')
         try:
             written = k2y.write_files(self.result, fmt=self.format_var.get(),
-                                      outdir=outdir)
+                                      outdir=outdir, sides=sides, sheet=want('sheet'),
+                                      profile_copy=want('profile'))
         except Exception:
             messagebox.showerror(APP, traceback.format_exc())
             return
         if not written:
-            messagebox.showinfo(APP, 'Nothing to write -- no parts on either side.')
+            messagebox.showinfo(
+                APP, 'Nothing to write -- no parts on a side that is ticked under '
+                     '"Export writes" on the Job header tab.')
             return
         self.clear_log()
         self.say(*k2y.report(self.result, written))
         counts = self.side_counts()
         for side, name in (('T', 'top'), ('B', 'bottom')):
-            if counts[side][0] and not any(p.endswith('_%s.csv' % name) for p, _ in written):
+            if counts[side][0] and side not in sides:
+                self.say('note:   the %s side (%d parts) was not written -- it is '
+                         'unticked under "Export writes" on the Job header tab'
+                         % (name, counts[side][0]))
+            elif counts[side][0] and not any(p.endswith('_%s.csv' % name) for p, _ in written):
                 self.say('note:   the %s side (%d parts) was not written -- every part '
                          'on it is skipped' % (name, counts[side][0]))
         self.result.profile.save(self.result.profile_path)
         self.mark_dirty(False)
-        sheets = [os.path.basename(p)[:-4] + '_setup.html' for p, _ in written]
+        sheets = [os.path.basename(p)[:-4] + '_setup.html' for p, _ in written] \
+            if want('sheet') else []
         # The feeder list travels with the file: for every side written, the
         # loading sheet (what to load where) and the list as it will be once
         # loaded, in the same folder -- on the SD card when that is where the
@@ -4460,25 +4503,31 @@ class App(tk.Tk):
             for path, _ in written:
                 side = 'B' if path.endswith('_bottom.csv') else 'T'
                 self.side.set(side)
-                made = self.write_loading_sheet(folder, quiet=True)
+                made = self.write_loading_sheet(folder, quiet=True, sheet=want('loading'),
+                                                ods=want('list'))
                 if made:
-                    lists.append(os.path.basename(made[1]))
-                    if self.library:
+                    if want('loading'):
+                        lists.append(os.path.basename(made[1]))
+                    if self.library and want('list'):
                         lists.append('%s_yy1_feeders_%s.ods' % (
                             self.result.prefix, 'top' if side == 'T' else 'bottom'))
         finally:
             self.side.set(side_now)
         for name in lists:
             self.say('wrote   %s' % os.path.join(folder, name))
-        if not self.library:
+        if not self.library and want('loading'):
             self.say('note:   no feeder list loaded -- the loading sheet lists every '
                      'reel as one to load')
-        sheets += [''] + ['Feeder list and loading sheet:'] + lists if lists else []
-        messagebox.showinfo(APP, 'Written:\n\n' +
-                            '\n'.join('%s  (%d parts)' % w for w in written) +
-                            '\n\nOperator sheets beside each file:\n' +
-                            '\n'.join(sheets) +
-                            '\n(.html to print, .txt to read anywhere)')
+        text = 'Written:\n\n' + '\n'.join('%s  (%d parts)' % w for w in written)
+        if sheets:
+            text += ('\n\nOperator sheets beside each file:\n' + '\n'.join(sheets) +
+                     '\n(.html to print, .txt to read anywhere)')
+        if lists:
+            text += '\n\nFeeder list and loading sheet:\n' + '\n'.join(lists)
+        left = [t for k, t in self.EXPORT_PARTS if not want(k)]
+        if left:
+            text += '\n\nLeft out (Job header tab, "Export writes"): ' + ', '.join(left)
+        messagebox.showinfo(APP, text)
         return written
 
     def export_as(self):

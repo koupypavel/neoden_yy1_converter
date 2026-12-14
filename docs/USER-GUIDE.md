@@ -207,6 +207,11 @@ fiducial and overall offset, the rotation offset, the file format, whether
 skipped parts stay in the file with Skip = 1 or are left out, and the four
 nozzle-change rows.
 
+**Choosing what Export writes:** the *Export writes* row on the Job header
+tab has a tick box for each output: top side file, bottom side file,
+operator sheet, loading sheet, feeder list (.ods) and the profile copy.
+All are ticked to begin with. The choice is remembered for every board.
+
 **A panel that only fits the machine turned:** on the Job header tab, set
 *Board on the machine turned* to 90°, 180° or 270° (counter-clockwise, seen
 from above). The whole board turns: every position and part rotation, the

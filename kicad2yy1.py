@@ -635,15 +635,18 @@ def refresh_columns(result):
     return result
 
 
-def write_files(result, fmt='yy1', outdir=None):
-    """Write one file per populated side. Returns [(path, count), ...]."""
+def write_files(result, fmt='yy1', outdir=None, sides='TB', sheet=True,
+                profile_copy=True):
+    """Write one file per populated side. Returns [(path, count), ...].
+    `sides`, `sheet` and `profile_copy` leave out a side's file, the
+    operator sheets or the profile beside the CSV."""
     outdir = outdir or result.outdir
     if not os.path.isdir(outdir):
         os.makedirs(outdir)
     written = []
     refresh_columns(result)      # the board turned as the profile says
     for side, label in (('T', 'top'), ('B', 'bottom')):
-        if not result.sides[side]:
+        if not result.sides[side] or side not in sides:
             continue
         parts = ordered(result, side)
         # With "leave skipped parts out" set, the file carries only what is
@@ -657,12 +660,13 @@ def write_files(result, fmt='yy1', outdir=None):
             yy1.write(path, rows, result.profile.job_for(side))
         written.append((path, len(rows)))
         # The operator's sheet: what goes in which slot, and the nozzle plan.
-        yy1.write_setup_sheet(path, parts, result.profile, side,
-                              (result.width, result.height), result.prefix)
+        if sheet:
+            yy1.write_setup_sheet(path, parts, result.profile, side,
+                                  (result.width, result.height), result.prefix)
     # The file the machine reads has no column for nozzles, feeder homes or
     # reel settings -- those live in the profile. Put a copy beside the CSV,
     # so a card that comes back from the machine opens with the same state.
-    if written and getattr(result, 'profile_path', ''):
+    if written and profile_copy and getattr(result, 'profile_path', ''):
         beside = os.path.join(outdir, os.path.basename(result.profile_path))
         if os.path.abspath(beside) != os.path.abspath(result.profile_path):
             result.profile.save(beside)
