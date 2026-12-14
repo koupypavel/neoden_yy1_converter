@@ -241,6 +241,13 @@ def scrollable(outer, padding=12):
     return inner
 
 
+def refs_text(parts):
+    """The designators of a reel in reading order: R1 R2 R10, not R1 R10 R2."""
+    def order(ref):
+        return [int(t) if t.isdigit() else t for t in re.split(r'(\d+)', ref)]
+    return ' '.join(sorted((p['ref'] for p in parts), key=order))
+
+
 class WrapRow(ttk.Frame):
     """Groups of controls side by side, wrapping onto another line when the
     window is too narrow for one -- a small laptop screen, or a large one
@@ -2603,15 +2610,16 @@ class App(tk.Tk):
         self.list_tree.pack(fill='both', expand=True)
         right = ttk.LabelFrame(lists, text="This board's reels", padding=4)
         right.pack(side='left', fill='both', expand=True, padx=(4, 0))
-        self.board_tree = ttk.Treeview(right, columns=['reel', 'qty', 'slot', 'state'],
+        self.board_tree = ttk.Treeview(right, columns=['reel', 'qty', 'slot', 'state', 'refs'],
                                        show='headings', height=6)
         for field, head, width, anchor in (('reel', 'Reel', 170, 'w'),
                                            ('qty', 'Qty', 40, 'e'),
                                            ('slot', 'Slot', 46, 'e'),
-                                           ('state', 'State', 200, 'w')):
+                                           ('state', 'State', 190, 'w'),
+                                           ('refs', 'Designators', 220, 'w')):
             self.board_tree.heading(field, text=head)
             self.board_tree.column(field, width=px(width), anchor=anchor,
-                                   stretch=(field == 'state'))
+                                   stretch=(field in ('state', 'refs')))
         self.board_tree.pack(fill='both', expand=True)
         for tree in (self.list_tree, self.board_tree):
             for tag in ('used', 'load', 'clash', 'differs'):
@@ -2808,7 +2816,8 @@ class App(tk.Tk):
                         text, tag = 'LOAD into slot %d' % slot, 'load'
                 self.board_tree.insert('', 'end', iid='reel:' + key,
                                        values=[key.replace('|', '  '), len(parts),
-                                               shown, text], tags=(tag,))
+                                               shown, text, refs_text(parts)],
+                                       tags=(tag,))
 
     def _bank_state(self):
         """slot -> (library row or None, [board reel keys], state)."""
